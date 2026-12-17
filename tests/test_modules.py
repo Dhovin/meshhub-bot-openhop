@@ -555,6 +555,7 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
 
             await net.start_net_manual()
             self.assertTrue(net.is_active)
+            sent.clear()
 
             # 1. Explicit !CHECKIN (case-insensitive) gets recorded + ACKed
             await net.on_message(
@@ -566,7 +567,10 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
                     "snr": 9.0,
                 }
             )
-            # 2. Regular chat message on #net also counts as participation (from meshwars_bot)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0], ("channel", "#net", "Welcome KI5ABC, 1 user has checked in."))
+
+            # 2. Regular chat message on #net (without !checkin) does NOT count toward roster
             await net.on_message(
                 {
                     "sender": "W5XYZ",
@@ -576,8 +580,42 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
                     "snr": 4.5,
                 }
             )
+            self.assertEqual(len(net.participants), 1)
+            self.assertEqual(net.checkins, ["KI5ABC"])
+            self.assertEqual(len(sent), 1)
+
+            # 3. Duplicate !checkin from KI5ABC (case-insensitive) keeps count 1 and replies "already checked in"
+            hub.user_limiter.reset()
+            await net.on_message(
+                {
+                    "sender": "ki5abc",
+                    "text": "!checkin",
+                    "channel": "#net",
+                    "hops": 1,
+                    "snr": 9.0,
+                }
+            )
+            self.assertEqual(len(net.participants), 1)
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(
+                sent[1],
+                ("channel", "#net", "ki5abc, you have already checked in! (1 user checked in)"),
+            )
+
+            # 4. Explicit !checkin from W5XYZ now increments count to 2
+            await net.on_message(
+                {
+                    "sender": "W5XYZ",
+                    "text": "!checkin",
+                    "channel": "#net",
+                    "hops": 3,
+                    "snr": 4.5,
+                }
+            )
             self.assertEqual(len(net.participants), 2)
             self.assertEqual(net.checkins, ["KI5ABC", "W5XYZ"])
+            self.assertEqual(len(sent), 3)
+            self.assertEqual(sent[2], ("channel", "#net", "Welcome W5XYZ, 2 users have checked in."))
             await net.stop()
 
             # Simulate restart while net is still within its 6-hour window

@@ -109,7 +109,7 @@ class BotHub:
                 "net_bot",
                 self,
                 mods_cfg.get("net_bot", {}),
-                track_all_chat=True,
+                track_all_chat=False,
                 default_channel="#net",
                 default_day="Saturday",
                 default_time="18:00",

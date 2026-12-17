@@ -68,7 +68,7 @@ class NetSessionEngine(BaseModule):
         hub: Any,
         config: dict[str, Any],
         *,
-        track_all_chat: bool = True,
+        track_all_chat: bool = False,
         default_channel: str = "#net",
         default_day: str = "Saturday",
         default_time: str = "18:00",
@@ -91,8 +91,8 @@ class NetSessionEngine(BaseModule):
         self.keyword: str = default_keyword
         self.state_file: str = default_state_file
         self.enable_reminders: bool = True
-        self.enable_hourly_message: bool = track_all_chat
-        self.enable_mid_net_updates: bool = track_all_chat
+        self.enable_hourly_message: bool = True
+        self.enable_mid_net_updates: bool = True
 
         self.opening_message: str = ""
         self.closing_message: str = ""
@@ -100,6 +100,7 @@ class NetSessionEngine(BaseModule):
         self.halfway_message: str = ""
         self.final_hour_message: str = ""
         self.checkin_ack_template: str = ""
+        self.already_checked_in_template: str = ""
         self.reminder_1pm_message: str = ""
         self.reminder_30m_message: str = ""
 
@@ -153,10 +154,10 @@ class NetSessionEngine(BaseModule):
         self.state_file = str(self.config.get("state_file") or self._default_state_file).strip()
         self.enable_reminders = bool(self.config.get("enable_reminders", True))
         self.enable_hourly_message = bool(
-            self.config.get("enable_hourly_message", self.track_all_chat)
+            self.config.get("enable_hourly_message", True)
         )
         self.enable_mid_net_updates = bool(
-            self.config.get("enable_mid_net_updates", self.track_all_chat)
+            self.config.get("enable_mid_net_updates", True)
         )
 
         self.opening_message = str(
@@ -182,6 +183,10 @@ class NetSessionEngine(BaseModule):
         self.checkin_ack_template = str(
             self.config.get("checkin_ack_template")
             or "Welcome {sender}, {count} {user_str} {have_str} checked in."
+        )
+        self.already_checked_in_template = str(
+            self.config.get("already_checked_in_template")
+            or "{sender}, you have already checked in! ({count} {user_str} checked in)"
         )
         self.reminder_1pm_message = str(
             self.config.get("reminder_1pm_message")
@@ -656,17 +661,21 @@ class NetSessionEngine(BaseModule):
             )
             self.hub.notify_state_change()
 
-        # Send ACK when keyword was used and user wasn't already checked in
-        # (for regular net_bot, only first check-in gets ACK; for meshwars_bot, explicit !checkin gets ACK)
-        if has_keyword and (not already_checked_in or self.track_all_chat):
+        # Send ACK on explicit keyword (!checkin); differentiate duplicates
+        if has_keyword:
             if not self.hub.can_send_user(sender):
                 return
             self.hub.record_user_send(sender)
             count = len(self.participants)
             user_str = "user" if count == 1 else "users"
             have_str = "has" if count == 1 else "have"
+            tmpl = (
+                self.already_checked_in_template
+                if already_checked_in
+                else self.checkin_ack_template
+            )
             ack_reply = format_template(
-                self.checkin_ack_template,
+                tmpl,
                 {
                     "sender": sender,
                     "count": count,
