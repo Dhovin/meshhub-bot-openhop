@@ -13,18 +13,18 @@ class BotTxRateLimiter:
     """
     def __init__(self, seconds: float = 1.0):
         self.seconds = max(0.0, float(seconds))
-        self.last_tx = 0.0
+        self.last_tx: float | None = None
         self._total_tx = 0
         self._total_throttled = 0
         self._lock = asyncio.Lock()
 
     def can_tx(self) -> bool:
-        if self.seconds <= 0.0:
+        if self.seconds <= 0.0 or self.last_tx is None:
             return True
         return (time.monotonic() - self.last_tx) >= self.seconds
 
     def time_until_next_tx(self) -> float:
-        if self.seconds <= 0.0:
+        if self.seconds <= 0.0 or self.last_tx is None:
             return 0.0
         elapsed = time.monotonic() - self.last_tx
         return max(0.0, self.seconds - elapsed)
@@ -83,7 +83,9 @@ class PerUserRateLimiter:
         if not norm:
             return True
         with self._lock:
-            last = self._last_send.get(norm, 0.0)
+            last = self._last_send.get(norm)
+            if last is None:
+                return True
             return (time.monotonic() - last) >= self.seconds
 
     def time_until_next(self, key: str) -> float:
@@ -93,7 +95,9 @@ class PerUserRateLimiter:
         if not norm:
             return 0.0
         with self._lock:
-            last = self._last_send.get(norm, 0.0)
+            last = self._last_send.get(norm)
+            if last is None:
+                return 0.0
             elapsed = time.monotonic() - last
             return max(0.0, self.seconds - elapsed)
 
@@ -142,7 +146,9 @@ class ChannelRateLimiter:
             return True
         norm = self._normalize_channel(channel)
         with self._lock:
-            last = self._last_send.get(norm, 0.0)
+            last = self._last_send.get(norm)
+            if last is None:
+                return True
             return (time.monotonic() - last) >= limit
 
     def time_until_next(self, channel) -> float:
@@ -151,7 +157,9 @@ class ChannelRateLimiter:
             return 0.0
         norm = self._normalize_channel(channel)
         with self._lock:
-            last = self._last_send.get(norm, 0.0)
+            last = self._last_send.get(norm)
+            if last is None:
+                return 0.0
             elapsed = time.monotonic() - last
             return max(0.0, limit - elapsed)
 
