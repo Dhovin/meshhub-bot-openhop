@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ..mesh.text import format_template, split_to_byte_chunks
+from ..mesh.text import MAX_LORA_BYTES, clamp_lora_message, format_template, split_to_byte_chunks
 from ..mesh.txqueue import PRIORITY_BROADCAST, PRIORITY_REPLY
 from .base import BaseModule
 
@@ -703,3 +703,23 @@ class NetSessionEngine(BaseModule):
         if not self.enabled:
             return ""
         return f"{self.keyword}({self.channel})"
+
+    def get_channel_help(self) -> str:
+        if not self.enabled:
+            return ""
+        return clamp_lora_message(
+            f"Net Help: {self.keyword} (check in during net), !net (status/schedule), !help.",
+            MAX_LORA_BYTES,
+        )
+
+    def get_status_message(self) -> str:
+        try:
+            dur_f = float(self.duration)
+            dur_str = str(int(dur_f)) if dur_f.is_integer() else f"{dur_f:g}"
+        except (ValueError, TypeError):
+            dur_str = str(self.duration)
+        if self.is_active:
+            msg = f"Net ({self.channel}): ACTIVE! {len(self.participants)} checked in. Send {self.keyword} to join."
+        else:
+            msg = f"Net ({self.channel}): Inactive. Next: {self.day_of_week} {self.time} ({dur_str}h). Keyword: {self.keyword}."
+        return clamp_lora_message(msg, MAX_LORA_BYTES)

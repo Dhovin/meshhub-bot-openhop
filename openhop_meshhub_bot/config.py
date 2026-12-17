@@ -37,6 +37,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "perUserRateLimitSeconds": 30,
         "txRateLimitSeconds": 1.5,
         "activityLog": True,
+        "helpChannels": [],
     },
     "modules": {
         "autoresponce": {
@@ -57,7 +58,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "weatherAlarm": "0 7 * * *",
             "nws_alerts": True,
             "alertPollSeconds": 300,
-            "userAgent": "openHopMeshHubBot/2.0.6 (https://github.com/Dhovin/meshhub-bot-openhop)",
+            "userAgent": "openHopMeshHubBot/2.0.7 (https://github.com/Dhovin/meshhub-bot-openhop)",
             "ignore_severities": ["Minor", "Unknown"],
             "ignore_events": [],
             "alertTemplate": "⚠️ {event} ({severity}) for {region} until {end}: {headline}",
@@ -276,6 +277,14 @@ def migrate_config(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         core["txRateLimitSeconds"] = max(0.2, float(core.get("txRateLimitSeconds", 1.5)))
     except (ValueError, TypeError):
         core["txRateLimitSeconds"] = 1.5
+
+    raw_hc = core.get("helpChannels")
+    if isinstance(raw_hc, str):
+        core["helpChannels"] = [c.strip() for c in raw_hc.split(",") if c.strip()]
+    elif isinstance(raw_hc, (list, tuple, set)):
+        core["helpChannels"] = [str(c).strip() for c in raw_hc if str(c).strip()]
+    else:
+        core["helpChannels"] = []
 
     conn = merged.setdefault("connection", {})
     conn["host"] = str(conn.get("host") or "127.0.0.1").strip() or "127.0.0.1"

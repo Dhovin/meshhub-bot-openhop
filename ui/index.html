@@ -16,7 +16,7 @@
         <div>
           <div class="brand-title-row">
             <h1>MeshHub Bot</h1>
-            <span class="version-pill" id="plugin-version">v2.0.6</span>
+            <span class="version-pill" id="plugin-version">v2.0.7</span>
           </div>
           <p class="subtitle">openHop Virtual Companion Automation &amp; Net Control</p>
         </div>
@@ -71,6 +71,7 @@
             <div><dt>Public Key</dt><dd id="ov-pubkey" class="mono">—</dd></div>
             <div><dt>Radio Profile</dt><dd id="ov-radio-info">—</dd></div>
             <div><dt>Contacts / Channels</dt><dd id="ov-counts">—</dd></div>
+            <div><dt>Channel Sync</dt><dd id="ov-channel-sync">Pending</dd></div>
             <div><dt>Timezone</dt><dd id="ov-timezone">—</dd></div>
           </dl>
         </article>
@@ -230,6 +231,10 @@
             </div>
 
             <div class="form-group">
+              <label for="cfg-core-helpchannels">!help Channels (optional comma-separated override)</label>
+              <input type="text" id="cfg-core-helpchannels" placeholder="Auto (monitored module channels; #bots always uses menu)" />
+            </div>
+            <div class="form-group">
               <label class="inline-check">
                 <input type="checkbox" id="cfg-core-activity" />
                 <span>Record matched bot triggers in Live Activity Feed</span>
@@ -333,6 +338,7 @@
             <p class="card-sub">Required module channels are provisioned additively (existing slots are never deleted or shifted)</p>
           </div>
           <div class="btn-row">
+            <span class="pill" id="comp-sync-pill">Sync: Pending</span>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-comp-provision">Provision Missing Module Channels</button>
           </div>
         </div>

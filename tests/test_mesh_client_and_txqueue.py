@@ -203,6 +203,56 @@ class TestMeshClientAndTxQueue(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(other_called[0]["advert_loc_policy"], 2)
         self.assertEqual(other_called[0]["telemetry_mode_loc"], 1)
 
+    async def test_provision_channels_sync_verification_and_retry(self):
+        from types import SimpleNamespace
+        from meshcore.events import EventType
+        from openhop_meshhub_bot.mesh.client import MeshCompanionClient
+
+        # Case 1: Node drops #net on first set_channel, succeeds on retry -> ok=True
+        client = MeshCompanionClient(host="127.0.0.1", port=5051)
+        client.is_connected = True
+        client.device_info = {"max_channels": 8}
+
+        slots = [{"channel_idx": i, "channel_name": ""} for i in range(8)]
+        slots[0]["channel_name"] = "Public"
+        set_attempts = {}
+
+        async def fake_get_ch(idx):
+            return SimpleNamespace(type=EventType.OK, payload=dict(slots[idx]))
+
+        async def fake_set_ch(idx, name, secret):
+            count = set_attempts.get(name, 0) + 1
+            set_attempts[name] = count
+            # Fail silently on 1st attempt for #net (node doesn't persist it)
+            if not (name == "#net" and count == 1):
+                slots[idx] = {"channel_idx": idx, "channel_name": name}
+            return SimpleNamespace(type=EventType.OK, payload={})
+
+        client.mc = SimpleNamespace(
+            channels=[],
+            commands=SimpleNamespace(get_channel=fake_get_ch, set_channel=fake_set_ch),
+        )
+
+        mapped = await client.provision_channels(["#weather", "#net"])
+        self.assertEqual(set_attempts.get("#weather"), 1)
+        self.assertEqual(set_attempts.get("#net"), 2)
+        self.assertIsNotNone(client.last_channel_sync)
+        self.assertTrue(client.last_channel_sync["ok"])
+        self.assertEqual(client.last_channel_sync["missing"], [])
+        self.assertIn("#weather", mapped)
+        self.assertIn("#net", mapped)
+
+        # Case 2: Node always drops #test -> last_channel_sync ok=False with missing=["#test"]
+        async def fake_set_ch_drop(idx, name, secret):
+            if name != "#test":
+                slots[idx] = {"channel_idx": idx, "channel_name": name}
+            return SimpleNamespace(type=EventType.OK, payload={})
+
+        client.mc.commands.set_channel = fake_set_ch_drop
+        await client.provision_channels(["#weather", "#test"])
+        self.assertFalse(client.last_channel_sync["ok"])
+        self.assertEqual(client.last_channel_sync["missing"], ["#test"])
+
 
 if __name__ == "__main__":
     unittest.main()

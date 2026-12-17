@@ -189,6 +189,13 @@ class TestConfigMigration(unittest.TestCase):
         self.assertEqual(migrated2["companion"]["advLocPolicy"], 2)
         self.assertTrue(migrated2["companion"]["telemetryLoc"])
 
+    def test_core_help_channels_normalization(self):
+        self.assertEqual(DEFAULT_CONFIG["core"]["helpChannels"], [])
+        migrated, _ = migrate_config(
+            {"core": {"helpChannels": [" weather ", " #net ", ""]}}
+        )
+        self.assertEqual(migrated["core"]["helpChannels"], ["weather", "#net"])
+
 
 if __name__ == "__main__":
     unittest.main()

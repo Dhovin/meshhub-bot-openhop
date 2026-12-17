@@ -434,8 +434,9 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sent[0], ("channel", "#bots", expected_menu))
             self.assertEqual(hub._activity[0]["event"], "bots_menu")
 
-            # 2. !help on #test and DM still returns generic hub.generate_help_message()
+            # 2. !help on #test returns channel-specific Test Help; DM returns generic hub.generate_help_message()
             generic_help = hub.generate_help_message()
+            test_help = hub.generate_help_message(channel="#test")
             await hub._dispatch_incoming_message(
                 {"sender": "HelpTestUser", "text": "!help", "channel": "#test", "hops": 1}
             )
@@ -444,8 +445,9 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
             )
             await asyncio.sleep(0.05)
             self.assertEqual(len(sent), 3)
-            self.assertEqual(sent[1], ("channel", "#test", generic_help))
+            self.assertEqual(sent[1], ("channel", "#test", test_help))
             self.assertEqual(sent[2], ("dm", "HelpDmUser", generic_help))
+            self.assertNotEqual(test_help, expected_menu)
             self.assertNotEqual(generic_help, expected_menu)
 
             # 3. Unknown ! commands catch-all on #bots return the menu
@@ -632,6 +634,233 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
                 res2 = await wx2.check_alerts_now()
                 self.assertEqual(res2["new_broadcasted"], 0)
                 self.assertEqual(len(sent), 1)
+
+    async def test_weather_wind_emojis_precip_chance_and_compressed_forecast(self):
+        from openhop_meshhub_bot.modules.weather import (
+            extract_precip_chance,
+            format_compressed_forecast,
+            format_wind_info,
+            get_wind_emoji,
+        )
+
+        self.assertEqual(get_wind_emoji(0), "🌬️")
+        self.assertEqual(get_wind_emoji(4.9), "🌬️")
+        self.assertEqual(get_wind_emoji(5), "💨")
+        self.assertEqual(get_wind_emoji(15), "💨")
+        self.assertEqual(get_wind_emoji(20), "💨")
+        self.assertEqual(get_wind_emoji(21), "🌪️")
+
+        self.assertEqual(format_wind_info("3 mph", "S"), "🌬️S 3mph")
+        self.assertEqual(format_wind_info("5 to 15 mph", "SSE"), "💨SSE 5-15mph")
+        self.assertEqual(format_wind_info("15 to 25 mph", "NW"), "🌪️NW 15-25mph")
+
+        self.assertEqual(
+            extract_precip_chance({"probabilityOfPrecipitation": {"value": 60}}), 60
+        )
+
+        periods = [
+            {
+                "name": "Today",
+                "startTime": "2026-07-01T12:00:00-05:00",
+                "isDaytime": True,
+                "temperature": 85,
+                "shortForecast": "Partly Cloudy",
+                "windDirection": "S",
+                "windSpeed": "10 to 15 mph",
+                "probabilityOfPrecipitation": {"value": 10},
+            },
+            {
+                "name": "Tonight",
+                "startTime": "2026-07-01T18:00:00-05:00",
+                "isDaytime": False,
+                "temperature": 69,
+                "shortForecast": "Clear",
+                "windDirection": "S",
+                "windSpeed": "5 mph",
+                "probabilityOfPrecipitation": {"value": 15},
+            },
+            {
+                "name": "Thursday",
+                "startTime": "2026-07-02T06:00:00-05:00",
+                "isDaytime": True,
+                "temperature": 82,
+                "shortForecast": "Thunderstorms",
+                "windDirection": "SSE",
+                "windSpeed": "5 to 15 mph",
+                "probabilityOfPrecipitation": {"value": 40},
+            },
+            {
+                "name": "Thursday Night",
+                "startTime": "2026-07-02T18:00:00-05:00",
+                "isDaytime": False,
+                "temperature": 69,
+                "shortForecast": "Showers",
+                "windDirection": "SSE",
+                "windSpeed": "10 mph",
+                "probabilityOfPrecipitation": {"value": 70},
+            },
+            {
+                "name": "Friday",
+                "startTime": "2026-07-03T06:00:00-05:00",
+                "isDaytime": True,
+                "temperature": 86,
+                "shortForecast": "Storms",
+                "windDirection": "NW",
+                "windSpeed": "15 to 25 mph",
+                "probabilityOfPrecipitation": {"value": 25},
+            },
+        ]
+        msg = format_compressed_forecast("76246", periods)
+        lines = msg.splitlines()
+        self.assertEqual(lines[0], "Wx 76246:")
+        self.assertIn("💨S 10-15mph", lines[1])
+        self.assertNotIn("💧", lines[1])  # max precip 15% < 20%
+        self.assertIn("💧70%", lines[2])   # max(40, 70) >= 20%
+        self.assertIn("💨SSE 5-15mph", lines[2])
+        self.assertIn("💧25%", lines[3])
+        self.assertIn("🌪️NW 15-25mph", lines[3])
+
+    async def test_weather_live_conditions_now_and_wind_commands(self):
+        from openhop_meshhub_bot.modules.weather import format_current_conditions
+
+        # Direct formatter checks: observation station + wind_only + hourly fallback
+        obs_now = format_current_conditions(
+            "76131",
+            "KAFW",
+            {
+                "temperature": {"value": 25.0, "unitCode": "wmoUnit:degC"},
+                "relativeHumidity": {"value": 50},
+                "windSpeed": {"value": 16.09, "unitCode": "wmoUnit:km_h-1"},
+                "windGust": {"value": 35.4, "unitCode": "wmoUnit:km_h-1"},
+                "windDirection": {"value": 180},
+                "textDescription": "Partly Cloudy",
+            },
+        )
+        self.assertIn("Now 76131 (KAFW):", obs_now)
+        self.assertIn("77°F", obs_now)
+        self.assertIn("RH:50%", obs_now)
+        self.assertIn("🌪️S 10mph (G22)", obs_now)
+
+        obs_wind = format_current_conditions(
+            "76131",
+            "KAFW",
+            {
+                "windSpeed": {"value": 16.09, "unitCode": "wmoUnit:km_h-1"},
+                "windDirection": {"value": 180},
+            },
+            wind_only=True,
+        )
+        self.assertEqual(obs_wind, "Wind 76131 (KAFW): 💨S 10mph")
+
+        hourly_now = format_current_conditions(
+            "76246",
+            "",
+            None,
+            {
+                "temperature": 81,
+                "temperatureUnit": "F",
+                "shortForecast": "Sunny",
+                "windSpeed": "5 mph",
+                "windDirection": "NW",
+            },
+        )
+        self.assertEqual(hourly_now, "Now 76246: ☀️ 81°F 💨NW 5mph")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub = BotHub(data_dir=tmpdir)
+            sent = []
+
+            async def capture_send(target_type, target, text):
+                sent.append((target_type, target, text))
+                return {"ok": True}
+
+            hub.tx_queue._send_fn = capture_send
+            hub.tx_queue.min_interval_seconds = 0.001
+            wx = hub.modules["weather_bot"]
+
+            async def fake_resolve(zip_code, user_agent=""):
+                return {"lat": 32.8998, "lon": -97.3473, "displayName": zip_code}
+
+            async def fake_live(zipcode, lat, lon, *, wind_only=False):
+                prefix = "Wind" if wind_only else "Now"
+                return f"{prefix} {zipcode}: 🌡️78°F RH:52% 💨S 12mph Clear"
+
+            with (
+                patch("openhop_meshhub_bot.modules.weather.resolve_us_zip", side_effect=fake_resolve),
+                patch.object(wx, "fetch_live_conditions", side_effect=fake_live),
+            ):
+                await hub._dispatch_incoming_message(
+                    {"sender": "WxUser1", "text": "!now", "channel": "#weather", "hops": 1}
+                )
+                await hub._dispatch_incoming_message(
+                    {"sender": "WxUser2", "text": "!wind 76246", "channel": "#weather", "hops": 1}
+                )
+                # Unmonitored channel & Public '0' must be ignored
+                await hub._dispatch_incoming_message(
+                    {"sender": "WxUser3", "text": "!now", "channel": "#general", "hops": 1}
+                )
+                await hub._dispatch_incoming_message(
+                    {"sender": "WxUser4", "text": "!now", "channel": 0, "hops": 1}
+                )
+                await asyncio.sleep(0.05)
+
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(sent[0], ("channel", "#weather", "Now 76131: 🌡️78°F RH:52% 💨S 12mph Clear"))
+            self.assertEqual(sent[1], ("channel", "#weather", "Wind 76246: 🌡️78°F RH:52% 💨S 12mph Clear"))
+
+    async def test_channel_specific_help_monitored_enforcement_and_net_status(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub = BotHub(data_dir=tmpdir)
+            sent = []
+
+            async def capture_send(target_type, target, text):
+                sent.append((target_type, target, text))
+                return {"ok": True}
+
+            hub.tx_queue._send_fn = capture_send
+            hub.tx_queue.min_interval_seconds = 0.001
+
+            # Channel-specific !help on #weather, #net, #test
+            await hub._dispatch_incoming_message(
+                {"sender": "U_wx", "text": "!help", "channel": "#weather", "hops": 1}
+            )
+            await hub._dispatch_incoming_message(
+                {"sender": "U_net", "text": "!help", "channel": "#net", "hops": 1}
+            )
+            await hub._dispatch_incoming_message(
+                {"sender": "U_net_status", "text": "!net", "channel": "#net", "hops": 1}
+            )
+            # Public (0) and unmonitored (#random) ignored for both !help and !net
+            await hub._dispatch_incoming_message(
+                {"sender": "U_pub", "text": "!help", "channel": 0, "hops": 1}
+            )
+            await hub._dispatch_incoming_message(
+                {"sender": "U_rand", "text": "!net", "channel": "#random", "hops": 1}
+            )
+            await asyncio.sleep(0.05)
+
+            self.assertEqual(len(sent), 3)
+            self.assertIn("Wx Help:", sent[0][2])
+            self.assertIn("!now", sent[0][2])
+            self.assertIn("Net Help:", sent[1][2])
+            self.assertIn("!checkin", sent[1][2])
+            self.assertIn("!net", sent[1][2])
+            self.assertIn("Net (#net):", sent[2][2])
+            self.assertIn("Next:", sent[2][2])
+
+            # Custom core.helpChannels restricts !help to configured channel(s) (#bots still uses menu)
+            hub.config["core"]["helpChannels"] = ["#weather"]
+            sent.clear()
+            await hub._dispatch_incoming_message(
+                {"sender": "U_wx2", "text": "!help", "channel": "#weather", "hops": 1}
+            )
+            await hub._dispatch_incoming_message(
+                {"sender": "U_test2", "text": "!help", "channel": "#test", "hops": 1}
+            )
+            await asyncio.sleep(0.05)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0][1], "#weather")
+            self.assertIn("Wx Help:", sent[0][2])
 
 
 if __name__ == "__main__":

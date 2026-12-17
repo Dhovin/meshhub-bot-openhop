@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from ..core.rate_limiter import PerUserRateLimiter
-from ..mesh.text import extract_template_fields, format_template
+from ..mesh.text import MAX_LORA_BYTES, clamp_lora_message, extract_template_fields, format_template
 from ..mesh.txqueue import PRIORITY_REPLY
 from .base import BaseModule
 
@@ -293,3 +293,12 @@ class AutoresponderModule(BaseModule):
             return ""
         ch_str = ",".join(self.channels[:2])
         return f"ACK({ch_str})"
+
+    def get_channel_help(self) -> str:
+        if not self.enabled:
+            return ""
+        kw_str = "/".join(f"'{k}'" for k in self.keywords[:3]) if self.keywords else "'test'"
+        return clamp_lora_message(
+            f"Test Help: send {kw_str} for ACK/path reply, !help.",
+            MAX_LORA_BYTES,
+        )

@@ -233,6 +233,16 @@ body {
   color: #34d399;
 }
 
+.pill.warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.pill.error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
 /* Key-value lists */
 .kv-list {
   margin: 0;

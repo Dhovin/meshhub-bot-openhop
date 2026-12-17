@@ -66,6 +66,7 @@ class MeshCompanionClient:
         self.device_info: dict[str, Any] = {}
         self.self_info: dict[str, Any] = {}
         self.channels: list[dict[str, Any]] = []
+        self.last_channel_sync: dict[str, Any] | None = None
         self.last_error: str | None = None
         self._last_advert_mono: float = 0.0
         self._cmd_lock = asyncio.Lock()
@@ -573,6 +574,7 @@ class MeshCompanionClient:
             seen_norm.add(norm)
             ordered.append(name if name.startswith("#") else f"#{name}")
 
+        provisioned_any = False
         for ch_name in ordered:
             existing = self.get_channel_by_name(ch_name)
             if existing is not None:
@@ -607,6 +609,7 @@ class MeshCompanionClient:
                     )
                     continue
                 logger.info("Provisioned channel '%s' on Virtual Companion slot %d", ch_name, empty_slot)
+                provisioned_any = True
 
             # Update in-memory table immediately
             entry = {"channel_idx": empty_slot, "channel_name": ch_name}
@@ -614,6 +617,66 @@ class MeshCompanionClient:
                 self.channels.append({"channel_idx": len(self.channels), "channel_name": ""})
             self.channels[empty_slot] = entry
             mapped[ch_name] = empty_slot
+
+        if provisioned_any:
+            await self.refresh_channels()
+
+        # Verify every required hashtag channel exists on the node; retry once if missing
+        retried_any = False
+        for ch_name in ordered:
+            if self.get_channel_by_name(ch_name) is not None:
+                continue
+            empty_slot = None
+            for ch in self.channels:
+                idx = int(ch.get("channel_idx", 0))
+                if idx >= 1 and not str(ch.get("channel_name", "")).strip():
+                    empty_slot = idx
+                    break
+            if empty_slot is None:
+                used = {int(ch.get("channel_idx", 0)) for ch in self.channels if ch}
+                candidate = 1
+                while candidate in used:
+                    candidate += 1
+                empty_slot = candidate
+
+            async with self._cmd_lock:
+                secret = hashlib.sha256(ch_name.encode("utf-8")).digest()[:16]
+                res = await self.mc.commands.set_channel(empty_slot, ch_name, secret)
+                if res and res.type == EventType.ERROR:
+                    logger.error(
+                        "Retry failed to provision channel %s on slot %d: %s",
+                        ch_name,
+                        empty_slot,
+                        res,
+                    )
+                    continue
+                logger.info("Retried provisioning channel '%s' on Virtual Companion slot %d", ch_name, empty_slot)
+                retried_any = True
+
+        if retried_any:
+            await self.refresh_channels()
+
+        verified: list[dict[str, Any]] = []
+        missing: list[str] = []
+        for ch_name in ordered:
+            found = self.get_channel_by_name(ch_name)
+            if found is not None:
+                slot = int(found.get("channel_idx", 0))
+                mapped[ch_name] = slot
+                verified.append({"channel": ch_name, "channel_idx": slot})
+            else:
+                missing.append(ch_name)
+
+        self.last_channel_sync = {
+            "ok": len(missing) == 0,
+            "verified": verified,
+            "missing": missing,
+            "ts": int(time.time()),
+        }
+        if missing:
+            logger.error("Node channel sync incomplete; missing monitored channels: %s", missing)
+        elif ordered:
+            logger.info("Node channel sync verified (%d monitored hashtag channels active)", len(verified))
 
         return mapped
 

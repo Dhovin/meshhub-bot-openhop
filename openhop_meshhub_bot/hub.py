@@ -247,13 +247,53 @@ class BotHub:
             return fallback
         return channel_name
 
+    def get_help_channels(self) -> list[str]:
+        raw = self.config.get("core", {}).get("helpChannels", [])
+        if isinstance(raw, str):
+            return [c.strip() for c in raw.split(",") if c.strip()]
+        if isinstance(raw, (list, tuple, set)):
+            return [str(c).strip() for c in raw if str(c).strip()]
+        return []
+
     def collect_required_channels(self) -> list[str]:
         required: list[str] = []
         for mod in self.modules.values():
             for ch in mod.required_channels():
                 if ch and ch not in required:
                     required.append(ch)
+        for hc in self.get_help_channels():
+            if hc and hc not in required:
+                required.append(hc)
         return required
+
+    def is_monitored_channel(self, channel: int | str | None) -> bool:
+        if channel is None:
+            return False
+        for req in self.collect_required_channels():
+            if self.matches_channel(channel, req):
+                return True
+        return False
+
+    def is_help_channel(self, channel: int | str | None) -> bool:
+        if channel is None:
+            return False
+        help_chans = self.get_help_channels()
+        if help_chans:
+            return any(self.matches_channel(channel, hc) for hc in help_chans)
+        return self.is_monitored_channel(channel)
+
+    def get_modules_for_channel(self, channel: int | str | None) -> list[Any]:
+        if channel is None:
+            return []
+        matched = []
+        for mod in self.modules.values():
+            if not mod.enabled:
+                continue
+            for ch in mod.required_channels():
+                if self.matches_channel(channel, ch):
+                    matched.append(mod)
+                    break
+        return matched
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -519,17 +559,53 @@ class BotHub:
             and self.matches_channel(channel, BOT_SECRET_CHANNEL)
         )
         if clean in ("!help", "/help") and not use_bots_menu:
+            if channel is not None and not self.is_help_channel(channel):
+                return
             if self.can_send_user(sender):
                 self.record_user_send(sender)
-                help_str = self.generate_help_message()
+                help_str = self.generate_help_message(channel=channel)
                 if channel is None:
                     await self.tx_queue.send_dm(
                         sender, help_str, priority=PRIORITY_REPLY, module="hub", wait=False
                     )
                 else:
-                    await self.tx_queue.send_channel(
-                        channel, help_str, priority=PRIORITY_REPLY, module="hub", wait=False
+                    target_ch = self.resolve_channel_target(
+                        channel if isinstance(channel, str) else str(channel),
+                        fallback=channel,
                     )
+                    await self.tx_queue.send_channel(
+                        target_ch, help_str, priority=PRIORITY_REPLY, module="hub", wait=False
+                    )
+            return
+
+        if clean in ("!net", "/net", "!meshwars"):
+            net_mod = self.modules.get("net_bot")
+            if not (net_mod and net_mod.enabled):
+                return
+            if channel is not None and not self.is_monitored_channel(channel):
+                return
+            if self.can_send_user(sender):
+                self.record_user_send(sender)
+                status_str = net_mod.get_status_message()  # type: ignore[attr-defined]
+                if channel is None:
+                    await self.tx_queue.send_dm(
+                        sender, status_str, priority=PRIORITY_REPLY, module="net_bot", wait=False
+                    )
+                else:
+                    target_ch = self.resolve_channel_target(
+                        channel if isinstance(channel, str) else str(channel),
+                        fallback=channel,
+                    )
+                    await self.tx_queue.send_channel(
+                        target_ch, status_str, priority=PRIORITY_REPLY, module="net_bot", wait=False
+                    )
+                self.record_activity(
+                    module="net_bot",
+                    event="net_status",
+                    sender=sender,
+                    channel="DM" if channel is None else str(channel),
+                    detail=status_str,
+                )
             return
 
         for mod in self.modules.values():
@@ -538,7 +614,18 @@ class BotHub:
             except Exception as exc:
                 logger.error("Error in module %s.on_message: %s", mod.name, exc, exc_info=True)
 
-    def generate_help_message(self) -> str:
+    def generate_help_message(self, channel: int | str | None = None) -> str:
+        if channel is not None:
+            matched = self.get_modules_for_channel(channel)
+            if len(matched) == 1:
+                ch_help = matched[0].get_channel_help()
+                if ch_help:
+                    return clamp_lora_message(ch_help, MAX_LORA_BYTES)
+            elif len(matched) > 1:
+                segments = [m.get_help_segment() for m in matched if m.get_help_segment()]
+                if segments:
+                    return clamp_lora_message("MeshHub: " + " | ".join(segments), MAX_LORA_BYTES)
+
         segments = [
             mod.get_help_segment()
             for mod in self.modules.values()
@@ -576,6 +663,8 @@ class BotHub:
                 "last_error": self.mesh_client.last_error,
                 "channels": companion_channels,
                 "required_channels": req_channels,
+                "help_channels": self.get_help_channels(),
+                "channel_sync": self.mesh_client.last_channel_sync,
                 "settings": self.config.get("companion", {}),
                 "active_path_hash_mode": self.mesh_client.device_info.get(
                     "path_hash_mode",
@@ -583,6 +672,9 @@ class BotHub:
                 ),
             },
             "device_info": self.mesh_client.device_info,
+            "channel_sync": self.mesh_client.last_channel_sync,
+            "monitored_channels": req_channels,
+            "help_channels": self.get_help_channels(),
             "timezone": self.timezone,
             "rate_limit_seconds": self.user_limiter.seconds,
             "tx_rate_limit_seconds": self.tx_queue.min_interval_seconds,

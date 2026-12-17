@@ -487,6 +487,19 @@ function renderOverviewTab() {
   const chCount = nativeChannels.length || (comp.channels ? comp.channels.length : 0);
   const ctCount = nativeContacts.length;
   document.getElementById("ov-counts").textContent = `${ctCount} contacts / ${chCount} channels`;
+  const ovSyncEl = document.getElementById("ov-channel-sync");
+  if (ovSyncEl) {
+    const sync = comp.channel_sync || (currentRuntime && currentRuntime.channel_sync);
+    if (!sync) {
+      ovSyncEl.textContent = "Pending";
+    } else if (sync.ok) {
+      const vCount = Array.isArray(sync.verified) ? sync.verified.length : 0;
+      ovSyncEl.textContent = `Synced (${vCount} verified)`;
+    } else {
+      const mList = Array.isArray(sync.missing) ? sync.missing.join(", ") : "unknown";
+      ovSyncEl.textContent = `Missing: ${mList}`;
+    }
+  }
   document.getElementById("ov-timezone").textContent =
     (currentRuntime && currentRuntime.timezone) ||
     (currentConfig && currentConfig.core && currentConfig.core.timezone) ||
@@ -724,8 +737,30 @@ function renderCompanionTab() {
   if (mods.net_bot && (mods.net_bot.enabled || mods.net_bot.is_active)) {
     addUsage(mods.net_bot.channel, "Radio Net");
   }
+  const helpChans = comp.help_channels || (currentRuntime && currentRuntime.help_channels) || [];
+  if (Array.isArray(helpChans)) {
+    helpChans.forEach((c) => addUsage(c, "!help Channel"));
+  }
 
-  if (channels.length === 0) {
+  const sync = comp.channel_sync || (currentRuntime && currentRuntime.channel_sync);
+  const syncPill = document.getElementById("comp-sync-pill");
+  if (syncPill) {
+    if (!sync) {
+      syncPill.className = "pill";
+      syncPill.textContent = "Sync: Pending";
+    } else if (sync.ok) {
+      const vCount = Array.isArray(sync.verified) ? sync.verified.length : 0;
+      syncPill.className = "pill active";
+      syncPill.textContent = `Synced (${vCount})`;
+    } else {
+      const mCount = Array.isArray(sync.missing) ? sync.missing.length : 0;
+      syncPill.className = "pill error";
+      syncPill.textContent = `Missing (${mCount})`;
+    }
+  }
+
+  const missingChans = sync && Array.isArray(sync.missing) ? sync.missing : [];
+  if (channels.length === 0 && missingChans.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 4;
@@ -755,6 +790,34 @@ function renderCompanionTab() {
     const pill = document.createElement("span");
     pill.className = `pill ${usedBy.length > 0 ? "active" : ""}`;
     pill.textContent = usedBy.length > 0 ? "Bot Monitored" : "Companion Channel";
+    tdStatus.appendChild(pill);
+
+    tr.appendChild(tdIdx);
+    tr.appendChild(tdName);
+    tr.appendChild(tdUsed);
+    tr.appendChild(tdStatus);
+    tbody.appendChild(tr);
+  }
+
+  for (const mName of missingChans) {
+    const tr = document.createElement("tr");
+    const norm = String(mName || "").trim().toLowerCase().replace(/^#/, "");
+    const usedBy = usageMap[norm] || [];
+
+    const tdIdx = document.createElement("td");
+    tdIdx.className = "mono";
+    tdIdx.textContent = "Missing";
+
+    const tdName = document.createElement("td");
+    tdName.textContent = mName;
+
+    const tdUsed = document.createElement("td");
+    tdUsed.textContent = usedBy.length > 0 ? usedBy.join(", ") : "Required";
+
+    const tdStatus = document.createElement("td");
+    const pill = document.createElement("span");
+    pill.className = "pill error";
+    pill.textContent = "Not on Node";
     tdStatus.appendChild(pill);
 
     tr.appendChild(tdIdx);
@@ -945,6 +1008,10 @@ function populateFormsFromConfig(cfg) {
   document.getElementById("cfg-core-txlimit").value =
     core.txRateLimitSeconds !== undefined ? core.txRateLimitSeconds : 1.5;
   document.getElementById("cfg-core-activity").checked = core.activityLog !== false;
+  const helpChEl = document.getElementById("cfg-core-helpchannels");
+  if (helpChEl) {
+    helpChEl.value = Array.isArray(core.helpChannels) ? core.helpChannels.join(", ") : "";
+  }
 
   // Companion GPS & Path Hash
   const comp = cfg.companion || {};
@@ -1233,6 +1300,11 @@ function setupEventListeners() {
         ),
         txRateLimitSeconds: Number(document.getElementById("cfg-core-txlimit").value || 1.5),
         activityLog: document.getElementById("cfg-core-activity").checked,
+        helpChannels: (document.getElementById("cfg-core-helpchannels")?.value || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => (s.startsWith("#") ? s : `#${s}`)),
       },
     });
   });

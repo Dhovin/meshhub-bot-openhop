@@ -45,3 +45,7 @@ class BaseModule:
     def get_help_segment(self) -> str:
         """Return compact help description for !help replies."""
         return ""
+
+    def get_channel_help(self) -> str:
+        """Return channel-specific help message for !help on this module's channel."""
+        return ""
