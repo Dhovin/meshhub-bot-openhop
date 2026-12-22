@@ -44,7 +44,7 @@
       "weatherAlarm": "0 7 * * *",
       "nws_alerts": true,
       "alertPollSeconds": 300,
-      "userAgent": "openHopMeshHubBot/2.0.8 (https://github.com/Dhovin/meshhub-bot-openhop)",
+      "userAgent": "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)",
       "ignore_severities": [
         "Minor",
         "Unknown"
@@ -70,6 +70,7 @@
       "final_hour_message": "MeshWars Net Update: 1 hour remaining in tonight's net! {count} {user_str} checked in so far.",
       "closing_message": "The MeshWars net has concluded. Thank you for participating! {count} {user_str} checked in today.",
       "checkin_ack_template": "Welcome {sender}, {count} {user_str} {have_str} checked in.",
+      "inactive_checkin_template": "@[{sender}] No active net right now. {channel} is scheduled for {day} at {time} {tz} ({duration}h).",
       "reminder_1pm_message": "Reminder: MeshWars Net starts today at {time} on {channel}!",
       "reminder_30m_message": "MeshWars Net starts in 30 minutes on {channel}! Get your nodes ready.",
       "state_file": "net_state.json"

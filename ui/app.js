@@ -1098,6 +1098,13 @@ function populateFormsFromConfig(cfg) {
     "MeshWars Net Update: 1 hour remaining in tonight's net! {count} {user_str} checked in so far.";
   document.getElementById("cfg-net-ack-msg").value =
     net.checkin_ack_template || "Welcome {sender}, {count} {user_str} {have_str} checked in.";
+  const netInactiveEl = document.getElementById("cfg-net-inactive-msg");
+  if (netInactiveEl) {
+    netInactiveEl.value =
+      net.inactive_checkin_template ||
+      "@[{sender}] No active net right now. {channel} is scheduled for {day} at {time} {tz} ({duration}h).";
+    updateByteCounter("cfg-net-inactive-msg", "net-inactive-bytes");
+  }
   document.getElementById("cfg-net-close-msg").value =
     net.closing_message ||
     "The MeshWars net has concluded. Thank you for participating! {count} {user_str} checked in today.";
@@ -1235,6 +1242,12 @@ function setupEventListeners() {
   document.getElementById("cfg-ar-template").addEventListener("input", () => {
     updateByteCounter("cfg-ar-template", "ar-tpl-bytes");
   });
+  const netInactiveInput = document.getElementById("cfg-net-inactive-msg");
+  if (netInactiveInput) {
+    netInactiveInput.addEventListener("input", () => {
+      updateByteCounter("cfg-net-inactive-msg", "net-inactive-bytes");
+    });
+  }
 
   // Ad-hoc send via Native Companion API
   document.getElementById("btn-adhoc-send").addEventListener("click", async () => {
@@ -1507,6 +1520,7 @@ function setupEventListeners() {
           halfway_message: document.getElementById("cfg-net-halfway-msg").value.trim(),
           final_hour_message: document.getElementById("cfg-net-finalhr-msg").value.trim(),
           checkin_ack_template: document.getElementById("cfg-net-ack-msg").value.trim(),
+          inactive_checkin_template: document.getElementById("cfg-net-inactive-msg").value.trim(),
           closing_message: document.getElementById("cfg-net-close-msg").value.trim(),
           reminder_1pm_message: document.getElementById("cfg-net-rem1pm-msg").value.trim(),
           reminder_30m_message: document.getElementById("cfg-net-rem30m-msg").value.trim(),

@@ -2,7 +2,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![openHop Plugin](https://img.shields.io/badge/openHop-plugin--schema--v2-green.svg)](https://github.com/openhop-dev/openhop_repeater)
-[![Version: 2.0.8](https://img.shields.io/badge/version-2.0.8-blue.svg)](https://github.com/Dhovin/meshhub-bot-openhop/releases/tag/v2.0.8)
+[![Version: 2.0.9](https://img.shields.io/badge/version-2.0.9-blue.svg)](https://github.com/Dhovin/meshhub-bot-openhop/releases/tag/v2.0.9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **MeshHub Bot** (`openhop.meshhub-bot`) is an official MeshCore companion bot and community automation plugin for **[openHop Repeater](https://github.com/openhop-dev/openhop_repeater)** (the MeshCore LoRa radio infrastructure daemon).
@@ -54,9 +54,9 @@ MeshHub Bot follows a dual-runtime architecture aligned with openHop Repeater's 
 ### 3. Weekly Radio Net (`net_bot`)
 - **Channel**: `#net`
 - **Schedule**: Every **Saturday** at **18:00** local time (`6.0` hours duration).
-- **MeshWars Competition Integration**:
-  - Automatically tracks **all chat messages** sent in `#net` during active net hours toward participation.
-  - Explicit `!checkin` (case-insensitive) commands receive an instant acknowledgement reply (`Welcome {sender}, {count} users have checked in.`).
+- **Check-In & Off-Hours Behavior**:
+  - Counts only explicit `!checkin` (case-insensitive) messages toward the active net roster; duplicate check-ins receive a reply (`{sender}, you have already checked in!`).
+  - **Off-Hours Schedule Reply**: When a user sends `!checkin` on `#net` while no net is active (and `net_bot` is enabled), the bot replies with the configured schedule using `inactive_checkin_template` (respecting per-user rate limits and the 135-byte LoRa cap). Supported variables: `{sender}`, `{channel}`, `{day}`, `{time}`, `{time_12h}`, `{tz}`, `{duration}`, `{keyword}`.
 - **Scheduled Automated Broadcasts**:
   - **1:00 PM Reminder**: `Reminder: MeshWars Net starts today at {time} on {channel}!`
   - **30-Minute Reminder**: `MeshWars Net starts in 30 minutes on {channel}! Get your nodes ready.`
@@ -80,8 +80,8 @@ MeshHub Bot follows a dual-runtime architecture aligned with openHop Repeater's 
 | **`wx [ZIP]`** | `#weather` or DM | Alternate forecast trigger for default or specified ZIP. | $\le 135$ bytes |
 | **`subscribe <ZIP>`** | Direct Message | Subscribes caller node to daily morning DM forecasts. | $\le 135$ bytes |
 | **`unsub`** | Direct Message | Unsubscribes caller node from DM forecasts. | $\le 135$ bytes |
-| **`!checkin`** | `#net` | Checks into the active Radio Net and receives an ACK. | $\le 135$ bytes |
-| **Any chat message** | `#net` | Counts as participation during active Saturday net. | $\le 135$ bytes |
+| **`!checkin`** | `#net` | Checks into the active Radio Net and receives an ACK (or duplicate notice); outside net hours, replies with the scheduled net time. | $\le 135$ bytes |
+| **`!net`** or **`/net`** | Monitored channels or DM | Reports whether the Radio Net is active or when the next net is scheduled. | $\le 135$ bytes |
 | **`test` / `ping` / `ack`** | `#test` | Auto-reply with sender signal SNR and hop count path. | $\le 135$ bytes |
 
 ---
@@ -93,7 +93,7 @@ MeshHub Bot follows a dual-runtime architecture aligned with openHop Repeater's 
 On your openHop Repeater host:
 
 ```bash
-openhop-plugin-manager install https://github.com/Dhovin/meshhub-bot-openhop/releases/download/v2.0.8/openhop_meshhub_bot-2.0.8-py3-none-any.whl
+openhop-plugin-manager install https://github.com/Dhovin/meshhub-bot-openhop/releases/download/v2.0.9/openhop_meshhub_bot-2.0.9-py3-none-any.whl
 ```
 
 Or install directly from the git repository:
@@ -161,7 +161,7 @@ companions:
       "weatherAlarm": "0 7 * * *",
       "nws_alerts": true,
       "alertPollSeconds": 300,
-      "userAgent": "openHopMeshHubBot/2.0.8 (https://github.com/Dhovin/meshhub-bot-openhop)"
+      "userAgent": "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)"
     },
     "net_bot": {
       "enabled": true,
@@ -170,6 +170,7 @@ companions:
       "time": "18:00",
       "duration": 6.0,
       "checkin_keyword": "!checkin",
+      "inactive_checkin_template": "@[{sender}] No active net right now. {channel} is scheduled for {day} at {time} {tz} ({duration}h).",
       "enable_reminders": true,
       "enable_hourly_message": true,
       "enable_mid_net_updates": true,
@@ -194,7 +195,7 @@ meshhub-bot-openhop/
 │   ├── app.js                    # Telemetry polling, hot-reloading & API client
 │   └── styles.css                # Dark theme UI stylesheet
 ├── openhop_meshhub_bot/          # Python daemon package
-│   ├── __init__.py               # Version definition (__version__ = "2.0.8")
+│   ├── __init__.py               # Version definition (__version__ = "2.0.9")
 │   ├── main.py                   # CLI entrypoint (meshhub-bot)
 │   ├── hub.py                    # Central BotHub, hot-reloading & command mailbox
 │   ├── config.py                 # Schema migration, validation & pure config I/O
@@ -237,7 +238,7 @@ python -m unittest discover -s tests -v
 ```bash
 python -m build --wheel
 ```
-The compiled wheel will be generated in `dist/openhop_meshhub_bot-2.0.8-py3-none-any.whl`.
+The compiled wheel will be generated in `dist/openhop_meshhub_bot-2.0.9-py3-none-any.whl`.
 
 ---
 

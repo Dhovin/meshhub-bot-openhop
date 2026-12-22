@@ -16,7 +16,7 @@
         <div>
           <div class="brand-title-row">
             <h1>MeshHub Bot</h1>
-            <span class="version-pill" id="plugin-version">v2.0.8</span>
+            <span class="version-pill" id="plugin-version">v2.0.9</span>
           </div>
           <p class="subtitle">openHop Virtual Companion Automation &amp; Net Control</p>
         </div>
@@ -578,7 +578,7 @@
           <div class="card-header">
             <div>
               <h2>Live Radio Net Console (<code>net_bot</code>)</h2>
-              <p class="card-sub">Tracks all channel participants on <code>#net</code> and ACKs explicit check-in keywords</p>
+              <p class="card-sub">Tracks <code>!checkin</code> participants on <code>#net</code> during active nets and replies with the schedule off-hours</p>
             </div>
             <span class="pill" id="net-status-pill">SCHEDULED</span>
           </div>
@@ -695,6 +695,15 @@
               <label for="cfg-net-ack-msg">Check-In ACK Template</label>
               <input type="text" id="cfg-net-ack-msg" required />
               <span class="hint">Variables: <code>{sender}</code>, <code>{count}</code>, <code>{user_str}</code>, <code>{have_str}</code></span>
+            </div>
+
+            <div class="form-group">
+              <div class="label-split">
+                <label for="cfg-net-inactive-msg">Off-Hours Check-In Message</label>
+                <span class="byte-counter" id="net-inactive-bytes">0 / 135 B</span>
+              </div>
+              <input type="text" id="cfg-net-inactive-msg" required />
+              <span class="hint">Sent when a user tries to check in while no net is active. Variables: <code>{sender}</code>, <code>{channel}</code>, <code>{day}</code>, <code>{time}</code>, <code>{time_12h}</code>, <code>{tz}</code>, <code>{duration}</code>, <code>{keyword}</code></span>
             </div>
 
             <div class="form-group">

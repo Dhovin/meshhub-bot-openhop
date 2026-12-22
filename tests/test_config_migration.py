@@ -31,6 +31,18 @@ class TestConfigMigration(unittest.TestCase):
         self.assertEqual(net["duration"], 6.0)
         self.assertEqual(net["checkin_keyword"], "!checkin")
         self.assertIn("MeshWars", net["opening_message"])
+        self.assertIn("inactive_checkin_template", net)
+        self.assertIn("{day}", net["inactive_checkin_template"])
+        self.assertIn("{time}", net["inactive_checkin_template"])
+
+        # Existing v2 net_bot config missing inactive_checkin_template gets default filled in
+        migrated_v2, _ = migrate_config(
+            {"schema_version": 2, "modules": {"net_bot": {"enabled": True, "time": "19:30"}}}
+        )
+        self.assertEqual(
+            migrated_v2["modules"]["net_bot"]["inactive_checkin_template"],
+            net["inactive_checkin_template"],
+        )
 
     def test_v1_weather_and_autoresponder_migration(self):
         v1_cfg = {

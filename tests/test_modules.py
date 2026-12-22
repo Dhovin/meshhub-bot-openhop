@@ -626,6 +626,114 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(net2.checkins, ["KI5ABC", "W5XYZ"])
             await net2.stop()
 
+    async def test_net_bot_inactive_checkin_replies_with_schedule(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub = BotHub(data_dir=tmpdir)
+            sent = []
+
+            async def capture_send(target_type, target, text):
+                sent.append((target_type, target, text))
+                return {"ok": True}
+
+            hub.tx_queue._send_fn = capture_send
+            hub.tx_queue.min_interval_seconds = 0.001
+            net = hub.modules["net_bot"]
+            self.assertTrue(net.enabled)
+            self.assertFalse(net.is_active)
+
+            # 1. Exact !checkin while inactive replies with schedule and leaves roster empty
+            await net.on_message(
+                {"sender": "Alice", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0][0], "channel")
+            self.assertEqual(sent[0][1], "#net")
+            reply = sent[0][2]
+            self.assertIn("@[Alice]", reply)
+            self.assertIn("Saturday", reply)
+            self.assertIn("18:00", reply)
+            self.assertIn("(6h)", reply)
+            self.assertLessEqual(len(reply.encode("utf-8")), 135)
+            self.assertEqual(net.participants, [])
+            self.assertEqual(hub._activity[0]["event"], "net_inactive_checkin")
+
+            # Case-insensitive keyword inside message + emoji in sender name
+            await net.on_message(
+                {"sender": "Dhovin 🛻", "text": "Hey !CHECKIN", "channel": "#net", "hops": 0}
+            )
+            self.assertEqual(len(sent), 2)
+            self.assertIn("@[Dhovin 🛻]", sent[1][2])
+            self.assertIn("Saturday", sent[1][2])
+            self.assertIn("18:00", sent[1][2])
+            self.assertLessEqual(len(sent[1][2].encode("utf-8")), 135)
+            self.assertEqual(net.participants, [])
+
+            # 2. Regular non-keyword chat on #net while inactive produces no reply
+            await net.on_message(
+                {"sender": "Bob", "text": "Just chatting on net", "channel": "#net", "hops": 1}
+            )
+            # 3. !checkin on other channels, Public (0), or DM produces no reply
+            for msg in (
+                {"sender": "C1", "text": "!checkin", "channel": "#test", "hops": 1},
+                {"sender": "C2", "text": "!checkin", "channel": 0, "hops": 1},
+                {"sender": "C3", "text": "!checkin", "channel": "#random", "hops": 1},
+                {"sender": "C4", "text": "!checkin", "channel": None, "hops": 0},
+            ):
+                await net.on_message(msg)
+            self.assertEqual(len(sent), 2)
+
+            # 4. Per-user rate limit suppresses immediate repeat from Alice
+            await net.on_message(
+                {"sender": "Alice", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(len(sent), 2)
+
+            # 5. Disabled and inactive net ignores !checkin on #net
+            net.apply_config({**net.config, "enabled": False})
+            await net.on_message(
+                {"sender": "Eve", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(len(sent), 2)
+
+            # 6. Custom template with {time_12h}, {day}, {tz}, {duration}, {channel}, {keyword}
+            net.apply_config(
+                {
+                    **net.config,
+                    "enabled": True,
+                    "inactive_checkin_template": (
+                        "@[{sender}] {channel} {keyword} opens {day} {time_12h} {tz} for {duration}h."
+                    ),
+                }
+            )
+            hub.user_limiter.reset()
+            await net.on_message(
+                {"sender": "Frank", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(len(sent), 3)
+            self.assertIn("@[Frank] #net !checkin opens Saturday 6:00 PM ", sent[2][2])
+            self.assertIn("for 6h.", sent[2][2])
+            self.assertEqual(net.participants, [])
+
+            # 7. Active net checks user in normally; after stopping, off-hours reply resumes
+            await net.start_net_manual()
+            sent.clear()
+            hub.user_limiter.reset()
+            await net.on_message(
+                {"sender": "Grace", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(net.checkins, ["Grace"])
+            self.assertEqual(sent[0][2], "Welcome Grace, 1 user has checked in.")
+
+            await net.stop_net_manual(broadcast=False)
+            sent.clear()
+            hub.user_limiter.reset()
+            await net.on_message(
+                {"sender": "Grace", "text": "!checkin", "channel": "#net", "hops": 1}
+            )
+            self.assertEqual(len(sent), 1)
+            self.assertIn("@[Grace] #net !checkin opens Saturday 6:00 PM ", sent[0][2])
+            await net.stop()
+
     async def test_weather_seen_alerts_persisted_across_restart(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             hub = BotHub(data_dir=tmpdir)

@@ -101,6 +101,7 @@ class NetSessionEngine(BaseModule):
         self.final_hour_message: str = ""
         self.checkin_ack_template: str = ""
         self.already_checked_in_template: str = ""
+        self.inactive_checkin_template: str = ""
         self.reminder_1pm_message: str = ""
         self.reminder_30m_message: str = ""
 
@@ -187,6 +188,10 @@ class NetSessionEngine(BaseModule):
         self.already_checked_in_template = str(
             self.config.get("already_checked_in_template")
             or "{sender}, you have already checked in! ({count} {user_str} checked in)"
+        )
+        self.inactive_checkin_template = str(
+            self.config.get("inactive_checkin_template")
+            or "@[{sender}] No active net right now. {channel} is scheduled for {day} at {time} {tz} ({duration}h)."
         )
         self.reminder_1pm_message = str(
             self.config.get("reminder_1pm_message")
@@ -612,7 +617,7 @@ class NetSessionEngine(BaseModule):
     # ------------------------------------------------------------------
 
     async def on_message(self, msg: dict[str, Any]) -> None:
-        if not self.is_active:
+        if not self.is_active and not self.enabled:
             return
         channel = msg.get("channel")
         if channel is None:
@@ -628,6 +633,45 @@ class NetSessionEngine(BaseModule):
             return
 
         has_keyword = bool(self.keyword and self.keyword.casefold() in text.casefold())
+        if not self.is_active:
+            if not has_keyword:
+                return
+            if not self.hub.can_send_user(sender):
+                return
+            self.hub.record_user_send(sender)
+            reply = clamp_lora_message(
+                format_template(
+                    self.inactive_checkin_template,
+                    {
+                        "sender": sender,
+                        "channel": self.channel,
+                        "day": self.day_of_week,
+                        "time": self.time,
+                        "time_12h": self._format_time_12h(),
+                        "tz": self._format_timezone_abbr(),
+                        "duration": self._format_duration(),
+                        "keyword": self.keyword,
+                    },
+                ),
+                MAX_LORA_BYTES,
+            )
+            target_ch = self.hub.resolve_channel_target(self.channel, fallback=channel)
+            await self.hub.tx_queue.send_channel(
+                target_ch,
+                reply,
+                priority=PRIORITY_REPLY,
+                module=self.name,
+                wait=False,
+            )
+            self.hub.record_activity(
+                module=self.name,
+                event="net_inactive_checkin",
+                sender=sender,
+                channel=self.channel,
+                detail=reply,
+            )
+            return
+
         if not has_keyword and not self.track_all_chat:
             return
 
@@ -721,12 +765,34 @@ class NetSessionEngine(BaseModule):
             MAX_LORA_BYTES,
         )
 
-    def get_status_message(self) -> str:
+    def _format_duration(self) -> str:
         try:
             dur_f = float(self.duration)
-            dur_str = str(int(dur_f)) if dur_f.is_integer() else f"{dur_f:g}"
+            return str(int(dur_f)) if dur_f.is_integer() else f"{dur_f:g}"
         except (ValueError, TypeError):
-            dur_str = str(self.duration)
+            return str(self.duration)
+
+    def _format_timezone_abbr(self) -> str:
+        try:
+            tz = ZoneInfo(self.hub.timezone)
+            return datetime.now(tz).tzname() or self.hub.timezone
+        except Exception:
+            return "UTC"
+
+    def _format_time_12h(self) -> str:
+        raw = str(self.time or "18:00").strip()
+        parts = raw.split(":")
+        try:
+            hour = max(0, min(23, int(parts[0])))
+            minute = max(0, min(59, int(parts[1]) if len(parts) > 1 else 0))
+            suffix = "AM" if hour < 12 else "PM"
+            h12 = hour % 12 or 12
+            return f"{h12}:{minute:02d} {suffix}"
+        except (ValueError, TypeError):
+            return raw
+
+    def get_status_message(self) -> str:
+        dur_str = self._format_duration()
         if self.is_active:
             msg = f"Net ({self.channel}): ACTIVE! {len(self.participants)} checked in. Send {self.keyword} to join."
         else:
