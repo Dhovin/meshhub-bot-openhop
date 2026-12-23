@@ -58,7 +58,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "weatherAlarm": "0 7 * * *",
             "nws_alerts": True,
             "alertPollSeconds": 300,
-            "userAgent": "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)",
+            "userAgent": "openHopMeshHubBot/2.1.0 (https://github.com/Dhovin/meshhub-bot-openhop)",
             "ignore_severities": ["Minor", "Unknown"],
             "ignore_events": [],
             "alertTemplate": "⚠️ {event} ({severity}) for {region} until {end}: {headline}",

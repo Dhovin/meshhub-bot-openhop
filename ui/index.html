@@ -16,7 +16,7 @@
         <div>
           <div class="brand-title-row">
             <h1>MeshHub Bot</h1>
-            <span class="version-pill" id="plugin-version">v2.0.10</span>
+            <span class="version-pill" id="plugin-version">v2.1.0</span>
           </div>
           <p class="subtitle">openHop Virtual Companion Automation &amp; Net Control</p>
         </div>
@@ -528,7 +528,7 @@
                   <input type="radio" id="cfg-wx-style-compact-wind" name="wx-forecast-style" value="compact_wind" />
                   <span class="hint-wrap wx-radio-copy">
                     <strong>Option 2 — Compact with Wind</strong>
-                    <span class="hint mono">Today: 🌤️ 45/25 🌪️NW 15-25mph (saves 12 B)</span>
+                    <span class="hint mono">Today: 🌤️ 45/25 🌪️NW 15-25mph (auto-compacts &gt;130 B to stay 1 msg)</span>
                   </span>
                 </label>
                 <label class="wx-radio-option" for="cfg-wx-style-custom">
@@ -558,10 +558,11 @@
                   <button type="button" class="tag-chip" data-tag="{d1_temps}">{d1_temps}</button>
                   <button type="button" class="tag-chip" data-tag="{d1_precip}">{d1_precip}</button>
                   <button type="button" class="tag-chip" data-tag="{d1_wind}">{d1_wind}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_wind_short}">{d1_wind_short}</button>
                   <button type="button" class="tag-chip" data-tag="{d2_name}">{d2_name}</button>
                   <button type="button" class="tag-chip" data-tag="{d3_name}">{d3_name}</button>
                 </div>
-                <span id="wx-tpl-hint" class="hint">Supports <code>{location}</code>, <code>{zip}</code>, <code>{city}</code>, <code>{days_no_wind}</code>, <code>{days_compact}</code>, and per-day tags <code>{d1_*}</code>–<code>{d3_*}</code> (<code>name</code>, <code>emoji</code>, <code>high</code>, <code>low</code>, <code>hl</code>, <code>temps</code>, <code>precip</code>, <code>wind</code>, <code>short</code>).</span>
+                <span id="wx-tpl-hint" class="hint">Supports <code>{location}</code>, <code>{zip}</code>, <code>{city}</code>, <code>{days_no_wind}</code>, <code>{days_compact}</code>, and per-day tags <code>{d1_*}</code>–<code>{d3_*}</code> (<code>name</code>, <code>emoji</code>, <code>high</code>, <code>low</code>, <code>hl</code>, <code>temps</code>, <code>precip</code>, <code>wind</code>, <code>wind_short</code>, <code>short</code>).</span>
               </div>
 
               <div class="wx-preview-box">

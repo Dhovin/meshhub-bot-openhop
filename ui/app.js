@@ -18,23 +18,29 @@ const WX_SAMPLE_DAYS = [
     hl: "H:45 L:25",
     temps: "45/25",
     precip: "",
+    precip_plain: "",
     wind: "🌪️NW 15-25mph",
+    wind_short: "🌪️NW ~25mph",
+    wind_short_nounit: "🌪️NW ~25",
     short: "Partly Sunny",
     line_no_wind: "Today: 🌤️ H:45 L:25",
     line_compact_wind: "Today: 🌤️ 45/25 🌪️NW 15-25mph",
   },
   {
     name: "Thu",
-    emoji: "🌤️",
+    emoji: "🌧️",
     high: "49",
     low: "30",
     hl: "H:49 L:30",
     temps: "49/30",
-    precip: "",
+    precip: "💧40%",
+    precip_plain: "40%",
     wind: "💨W 5-15mph",
-    short: "Mostly Sunny",
-    line_no_wind: "Thu: 🌤️ H:49 L:30",
-    line_compact_wind: "Thu: 🌤️ 49/30 💨W 5-15mph",
+    wind_short: "💨W ~15mph",
+    wind_short_nounit: "💨W ~15",
+    short: "Showers",
+    line_no_wind: "Thu: 🌧️ H:49 L:30 💧40%",
+    line_compact_wind: "Thu: 🌧️ 49/30 💧40% 💨W 5-15mph",
   },
   {
     name: "Fri",
@@ -44,7 +50,10 @@ const WX_SAMPLE_DAYS = [
     hl: "H:62 L:43",
     temps: "62/43",
     precip: "",
+    precip_plain: "",
     wind: "💨SSW 10-20mph",
+    wind_short: "💨SSW ~20mph",
+    wind_short_nounit: "💨SSW ~20",
     short: "Sunny",
     line_no_wind: "Fri: ☀️ H:62 L:43",
     line_compact_wind: "Fri: ☀️ 62/43 💨SSW 10-20mph",
@@ -1274,7 +1283,18 @@ function renderSampleWeatherPreview(style, customTpl, zipVal) {
     };
     WX_SAMPLE_DAYS.forEach((d, idx) => {
       const n = idx + 1;
-      for (const k of ["name", "emoji", "high", "low", "hl", "temps", "precip", "wind", "short"]) {
+      for (const k of [
+        "name",
+        "emoji",
+        "high",
+        "low",
+        "hl",
+        "temps",
+        "precip",
+        "wind",
+        "wind_short",
+        "short",
+      ]) {
         fields[`d${n}_${k}`] = d[k] || "";
       }
     });
@@ -1287,7 +1307,25 @@ function renderSampleWeatherPreview(style, customTpl, zipVal) {
     while (lines.length && !lines[lines.length - 1]) lines.pop();
     return lines.join("\n");
   }
-  return `Wx ${zip}:\n` + WX_SAMPLE_DAYS.map((d) => d.line_compact_wind).join("\n");
+  const header = `Wx ${zip}:\n`;
+  const stages = [
+    ["precip", "wind"],
+    ["precip", "wind_short"],
+    ["precip", "wind_short_nounit"],
+    ["precip_plain", "wind_short_nounit"],
+  ];
+  let out = "";
+  for (const [pKey, wKey] of stages) {
+    out =
+      header +
+      WX_SAMPLE_DAYS.map((d) =>
+        `${d.name}: ` + [d.emoji, d.temps, d[pKey], d[wKey]].filter(Boolean).join(" ")
+      ).join("\n");
+    if (utf8ByteLength(out) <= MAX_CHUNK_BYTES) {
+      return out;
+    }
+  }
+  return out;
 }
 
 function updateWeatherForecastPreview() {

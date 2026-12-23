@@ -20,6 +20,7 @@ from .base import BaseModule
 logger = logging.getLogger("openhop.meshhub-bot.weather")
 
 MAX_ALERTS_PER_POLL = 3
+MAX_FORECAST_BROADCAST_BYTES = 130
 VALID_FORECAST_STYLES = ("no_wind", "compact_wind", "custom")
 
 
@@ -104,15 +105,25 @@ def convert_temp_to_f(value: Any, unit_code: str | None = None) -> int | None:
     return int(round(v))
 
 
-def format_wind_info(wind_speed: Any, wind_direction: Any) -> str:
+def format_wind_info(
+    wind_speed: Any,
+    wind_direction: Any,
+    *,
+    compact_range: bool = False,
+    include_unit: bool = True,
+) -> str:
     speed_raw = str(wind_speed or "").strip()
     dir_str = str(wind_direction or "").strip()
+    unit = "mph" if include_unit else ""
     matches = re.findall(r"\d+", speed_raw)
     if matches:
         nums = [int(n) for n in matches]
         top_speed = max(nums)
         emoji = get_wind_emoji(top_speed)
-        compact_speed = f"{nums[0]}-{nums[-1]}mph" if len(nums) >= 2 else f"{nums[0]}mph"
+        if len(nums) >= 2:
+            compact_speed = f"~{top_speed}{unit}" if compact_range else f"{nums[0]}-{nums[-1]}{unit}"
+        else:
+            compact_speed = f"{nums[0]}{unit}"
         return f"{emoji}{dir_str} {compact_speed}" if dir_str else f"{emoji}{compact_speed}"
     if speed_raw.lower() == "calm":
         return "🌬️Calm"
@@ -275,10 +286,31 @@ def extract_forecast_days(
         ]
         max_pop = max(pops) if pops else None
         precip = f"💧{max_pop}%" if (max_pop is not None and max_pop >= 20) else ""
+        precip_plain = f"{max_pop}%" if (max_pop is not None and max_pop >= 20) else ""
         precip_pct = f"{max_pop}%" if max_pop is not None else ""
 
         wind_str = (
             format_wind_info(rep.get("windSpeed", ""), rep.get("windDirection", ""))
+            if rep
+            else ""
+        )
+        wind_short = (
+            format_wind_info(
+                rep.get("windSpeed", ""),
+                rep.get("windDirection", ""),
+                compact_range=True,
+                include_unit=True,
+            )
+            if rep
+            else ""
+        )
+        wind_short_nounit = (
+            format_wind_info(
+                rep.get("windSpeed", ""),
+                rep.get("windDirection", ""),
+                compact_range=True,
+                include_unit=False,
+            )
             if rep
             else ""
         )
@@ -294,8 +326,11 @@ def extract_forecast_days(
                 "hl": hl,
                 "temps": temps,
                 "precip": precip,
+                "precip_plain": precip_plain,
                 "precip_pct": precip_pct,
                 "wind": wind_str,
+                "wind_short": wind_short,
+                "wind_short_nounit": wind_short_nounit,
                 "short": forecast_text,
                 "line_no_wind": f"{day_label}: {' '.join(no_wind_parts)}",
                 "line_compact_wind": f"{day_label}: {' '.join(compact_parts)}",
@@ -310,12 +345,44 @@ def format_compressed_forecast(
     periods: list[dict[str, Any]],
     *,
     style: str = "compact_wind",
+    max_bytes: int = MAX_FORECAST_BROADCAST_BYTES,
 ) -> str:
-    """Format a compact 3-day LoRa weather forecast string ('no_wind' or 'compact_wind')."""
+    """Format a compact 3-day LoRa weather forecast string ('no_wind' or 'compact_wind').
+
+    When style='compact_wind' exceeds max_bytes UTF-8 bytes, applies staged auto-compacting:
+      1. Compact wind ranges (20-25mph -> ~25mph)
+      2. Drop 'mph' unit (~25mph -> ~25)
+      3. Drop droplet emoji (💧80% -> 80%)
+    """
     days = extract_forecast_days(periods, max_days=3)
     header = f"Wx {label_or_zip}:\n" if label_or_zip else "Wx:\n"
-    line_key = "line_no_wind" if style == "no_wind" else "line_compact_wind"
-    return header + "\n".join(d[line_key] for d in days)
+
+    if style == "no_wind":
+        msg = header + "\n".join(d["line_no_wind"] for d in days)
+        if len(msg.encode("utf-8")) <= max_bytes:
+            return msg
+        lines = [
+            f"{d['name']}: {' '.join(p for p in (d['emoji'], d['hl'], d['precip_plain']) if p)}"
+            for d in days
+        ]
+        return header + "\n".join(lines)
+
+    stages = (
+        ("precip", "wind"),
+        ("precip", "wind_short"),
+        ("precip", "wind_short_nounit"),
+        ("precip_plain", "wind_short_nounit"),
+    )
+    msg = ""
+    for precip_key, wind_key in stages:
+        lines = [
+            f"{d['name']}: {' '.join(p for p in (d['emoji'], d['temps'], d[precip_key], d[wind_key]) if p)}"
+            for d in days
+        ]
+        msg = header + "\n".join(lines)
+        if len(msg.encode("utf-8")) <= max_bytes:
+            return msg
+    return msg
 
 
 def render_custom_forecast_template(
@@ -351,7 +418,18 @@ def render_custom_forecast_template(
 
     for idx in (1, 2, 3):
         d = days[idx - 1] if len(days) >= idx else {}
-        for key in ("name", "emoji", "high", "low", "hl", "temps", "precip", "wind", "short"):
+        for key in (
+            "name",
+            "emoji",
+            "high",
+            "low",
+            "hl",
+            "temps",
+            "precip",
+            "wind",
+            "wind_short",
+            "short",
+        ):
             fields[f"d{idx}_{key}"] = d.get(key, "")
 
     rendered = format_template(template, fields)
@@ -432,7 +510,7 @@ class WeatherBotModule(BaseModule):
         self.nws_alerts_enabled: bool = True
         self.alert_poll_seconds: int = 300
         self.user_agent: str = (
-            "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)"
+            "openHopMeshHubBot/2.1.0 (https://github.com/Dhovin/meshhub-bot-openhop)"
         )
         self.ignore_severities: list[str] = ["Minor", "Unknown"]
         self.ignore_events: list[str] = []

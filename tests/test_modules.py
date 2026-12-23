@@ -857,14 +857,16 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
             },
         ]
         msg = format_compressed_forecast("76246", periods)
+        self.assertLessEqual(len(msg.encode("utf-8")), 130)
         lines = msg.splitlines()
         self.assertEqual(lines[0], "Wx 76246:")
-        self.assertIn("💨S 10-15mph", lines[1])
+        # 2 rainy days exceed 130 B with full ranges, triggering Stage 1 (~top speed)
+        self.assertIn("💨S ~15mph", lines[1])
         self.assertNotIn("💧", lines[1])  # max precip 15% < 20%
         self.assertIn("💧70%", lines[2])   # max(40, 70) >= 20%
-        self.assertIn("💨SSE 5-15mph", lines[2])
+        self.assertIn("💨SSE ~15mph", lines[2])
         self.assertIn("💧25%", lines[3])
-        self.assertIn("🌪️NW 15-25mph", lines[3])
+        self.assertIn("🌪️NW ~25mph", lines[3])
 
     async def test_weather_live_conditions_now_and_wind_commands(self):
         from openhop_meshhub_bot.modules.weather import format_current_conditions
@@ -1183,6 +1185,126 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(rt["dailyForecastEnabled"])
                 self.assertEqual(rt["forecastStyle"], "custom")
                 self.assertEqual(rt["forecastTemplate"], "Hi {city}: {d1_temps} {d1_wind}")
+
+    async def test_weather_smart_auto_compacting_rainy_forecasts(self):
+        from openhop_meshhub_bot.mesh.text import split_to_byte_chunks
+        from openhop_meshhub_bot.modules.weather import (
+            format_compressed_forecast,
+            format_wind_info,
+            render_custom_forecast_template,
+        )
+
+        # Direct format_wind_info checks
+        self.assertEqual(format_wind_info("20 to 25 mph", "NW"), "🌪️NW 20-25mph")
+        self.assertEqual(
+            format_wind_info("20 to 25 mph", "NW", compact_range=True, include_unit=True),
+            "🌪️NW ~25mph",
+        )
+        self.assertEqual(
+            format_wind_info("20 to 25 mph", "NW", compact_range=True, include_unit=False),
+            "🌪️NW ~25",
+        )
+        self.assertEqual(
+            format_wind_info("10 mph", "N", compact_range=True, include_unit=True),
+            "💨N 10mph",
+        )
+
+        def make_periods(pops, winds, descs):
+            dates = [
+                ("2026-12-23", "Today", "Tonight"),
+                ("2026-12-24", "Thursday", "Thursday Night"),
+                ("2026-12-25", "Friday", "Friday Night"),
+            ]
+            out = []
+            for (d_str, day_n, night_n), pop, (w_spd, w_dir), desc in zip(dates, pops, winds, descs):
+                out.append(
+                    {
+                        "name": day_n,
+                        "startTime": f"{d_str}T06:00:00-06:00",
+                        "isDaytime": True,
+                        "temperature": 44,
+                        "temperatureUnit": "F",
+                        "shortForecast": desc,
+                        "windDirection": w_dir,
+                        "windSpeed": w_spd,
+                        "probabilityOfPrecipitation": {"value": pop},
+                    }
+                )
+                out.append(
+                    {
+                        "name": night_n,
+                        "startTime": f"{d_str}T18:00:00-06:00",
+                        "isDaytime": False,
+                        "temperature": 27,
+                        "temperatureUnit": "F",
+                        "shortForecast": "Clear",
+                        "windDirection": w_dir,
+                        "windSpeed": "5 mph",
+                        "probabilityOfPrecipitation": {"value": 0},
+                    }
+                )
+            return out
+
+        # 1. Dry / 1 rainy day stays in normal range format (20-25mph, keeps 💧)
+        p_rain1 = make_periods(
+            [80, 0, 0],
+            [("20 to 25 mph", "NW"), ("5 to 15 mph", "W"), ("10 to 25 mph", "SSW")],
+            ["Thunderstorms", "Mostly Sunny", "Sunny"],
+        )
+        m_rain1 = format_compressed_forecast("76131", p_rain1, style="compact_wind")
+        self.assertIn("💧80%", m_rain1)
+        self.assertIn("🌪️NW 20-25mph", m_rain1)
+        self.assertLessEqual(len(m_rain1.encode("utf-8")), 130)
+
+        # 2. 2 rainy days triggers Stage 1 (~25mph, keeps 💧 and mph)
+        p_rain2 = make_periods(
+            [80, 40, 0],
+            [("20 to 25 mph", "NW"), ("5 to 15 mph", "W"), ("10 to 25 mph", "SSW")],
+            ["Thunderstorms", "Showers", "Sunny"],
+        )
+        m_rain2 = format_compressed_forecast("76131", p_rain2, style="compact_wind")
+        self.assertIn("💧80%", m_rain2)
+        self.assertIn("💧40%", m_rain2)
+        self.assertIn("~25mph", m_rain2)
+        self.assertIn("~15mph", m_rain2)
+        self.assertNotIn("20-25mph", m_rain2)
+        self.assertLessEqual(len(m_rain2.encode("utf-8")), 130)
+        self.assertEqual(len(split_to_byte_chunks(m_rain2, 130)), 1)
+
+        # 3. 3 rainy days triggers Stage 2 (~25 without mph, still keeps 💧)
+        p_rain3 = make_periods(
+            [80, 40, 60],
+            [("20 to 25 mph", "NW"), ("5 to 15 mph", "W"), ("10 to 25 mph", "SSW")],
+            ["Thunderstorms", "Showers", "Thunderstorms"],
+        )
+        m_rain3 = format_compressed_forecast("76131", p_rain3, style="compact_wind")
+        self.assertIn("💧80%", m_rain3)
+        self.assertIn("💧40%", m_rain3)
+        self.assertIn("💧60%", m_rain3)
+        self.assertIn("~25", m_rain3)
+        self.assertNotIn("mph", m_rain3)
+        self.assertLessEqual(len(m_rain3.encode("utf-8")), 130)
+        self.assertEqual(len(split_to_byte_chunks(m_rain3, 130)), 1)
+
+        # 4. Extreme 3-day worst case (100% rain + 3-letter dirs + three 🌪️) triggers Stage 3 (drops 💧)
+        p_extreme = make_periods(
+            [100, 100, 100],
+            [("20 to 25 mph", "SSW"), ("15 to 25 mph", "WNW"), ("15 to 25 mph", "NNW")],
+            ["Thunderstorms", "Thunderstorms", "Thunderstorms"],
+        )
+        m_extreme = format_compressed_forecast("76131", p_extreme, style="compact_wind")
+        self.assertNotIn("💧", m_extreme)
+        self.assertNotIn("mph", m_extreme)
+        self.assertIn("100%", m_extreme)
+        self.assertIn("~25", m_extreme)
+        self.assertLessEqual(len(m_extreme.encode("utf-8")), 130)
+        self.assertEqual(len(split_to_byte_chunks(m_extreme, 130)), 1)
+
+        # 5. Option 3 custom template exposes {d1_wind_short}
+        custom_short = render_custom_forecast_template(
+            "{d1_name}: {d1_wind_short}", "76131", p_rain1
+        )
+        self.assertEqual(custom_short, "Today: 🌪️NW ~25mph")
 
 
 if __name__ == "__main__":
