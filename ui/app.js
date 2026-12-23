@@ -2,6 +2,54 @@
 
 const PLUGIN_ID = "openhop.meshhub-bot";
 const MAX_LORA_BYTES = 135;
+const MAX_CHUNK_BYTES = 130;
+
+const WX_OPTION1_TEMPLATE =
+  "Wx {location}:\n{d1_name}: {d1_emoji} {d1_hl} {d1_precip}\n{d2_name}: {d2_emoji} {d2_hl} {d2_precip}\n{d3_name}: {d3_emoji} {d3_hl} {d3_precip}";
+const WX_OPTION2_TEMPLATE =
+  "Wx {location}:\n{d1_name}: {d1_emoji} {d1_temps} {d1_precip} {d1_wind}\n{d2_name}: {d2_emoji} {d2_temps} {d2_precip} {d2_wind}\n{d3_name}: {d3_emoji} {d3_temps} {d3_precip} {d3_wind}";
+
+const WX_SAMPLE_DAYS = [
+  {
+    name: "Today",
+    emoji: "🌤️",
+    high: "45",
+    low: "25",
+    hl: "H:45 L:25",
+    temps: "45/25",
+    precip: "",
+    wind: "🌪️NW 15-25mph",
+    short: "Partly Sunny",
+    line_no_wind: "Today: 🌤️ H:45 L:25",
+    line_compact_wind: "Today: 🌤️ 45/25 🌪️NW 15-25mph",
+  },
+  {
+    name: "Thu",
+    emoji: "🌤️",
+    high: "49",
+    low: "30",
+    hl: "H:49 L:30",
+    temps: "49/30",
+    precip: "",
+    wind: "💨W 5-15mph",
+    short: "Mostly Sunny",
+    line_no_wind: "Thu: 🌤️ H:49 L:30",
+    line_compact_wind: "Thu: 🌤️ 49/30 💨W 5-15mph",
+  },
+  {
+    name: "Fri",
+    emoji: "☀️",
+    high: "62",
+    low: "43",
+    hl: "H:62 L:43",
+    temps: "62/43",
+    precip: "",
+    wind: "💨SSW 10-20mph",
+    short: "Sunny",
+    line_no_wind: "Fri: ☀️ H:62 L:43",
+    line_compact_wind: "Fri: ☀️ 62/43 💨SSW 10-20mph",
+  },
+];
 
 let currentConfig = null;
 let currentRuntime = null;
@@ -1057,6 +1105,14 @@ function populateFormsFromConfig(cfg) {
     wx.alertsChannel || wx.channel || "#weather";
   document.getElementById("cfg-wx-alarm").value =
     wx.weatherAlarm || wx.cron || "0 7 * * *";
+  const wxDailyEl = document.getElementById("cfg-wx-daily-enabled");
+  if (wxDailyEl) wxDailyEl.checked = wx.dailyForecastEnabled !== false;
+  setSelectedForecastStyle(
+    wx.forecastStyle || (wx.forecastTemplate ? "custom" : "compact_wind")
+  );
+  const wxTplEl = document.getElementById("cfg-wx-forecast-tpl");
+  if (wxTplEl) wxTplEl.value = wx.forecastTemplate || "";
+  updateWeatherForecastPreview();
   document.getElementById("cfg-wx-poll").value = wx.alertPollSeconds || 300;
   document.getElementById("cfg-wx-nws-alerts").checked = wx.nws_alerts !== false;
   document.getElementById("cfg-wx-ign-sev").value = Array.isArray(wx.ignore_severities)
@@ -1143,6 +1199,164 @@ function exportRosterCsv(moduleKey, filename) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
   showToast(`Exported ${participants.length} participants to ${filename}`, false);
+}
+
+function splitLoraByteChunks(text, maxBytes = MAX_CHUNK_BYTES) {
+  if (!text || maxBytes <= 0) return [];
+  const chunks = [];
+  let remaining = String(text).trim();
+  while (remaining) {
+    if (utf8ByteLength(remaining) <= maxBytes) {
+      chunks.push(remaining);
+      break;
+    }
+    let candidate = remaining;
+    while (candidate && utf8ByteLength(candidate) > maxBytes) {
+      candidate = candidate.slice(0, -1);
+    }
+    if (!candidate) break;
+    let splitIdx = -1;
+    const nlIdx = candidate.lastIndexOf("\n");
+    if (nlIdx > 0 && candidate.slice(0, nlIdx).trim()) {
+      splitIdx = nlIdx;
+    } else {
+      const mSent = candidate.match(/^([\s\S]*[.?!])\s/);
+      if (mSent && mSent[1]) {
+        splitIdx = mSent[1].length;
+      } else {
+        const spIdx = candidate.search(/\s[^\s]*$/);
+        if (spIdx > 0) {
+          splitIdx = spIdx;
+        }
+      }
+    }
+    const piece = splitIdx > 0 ? remaining.slice(0, splitIdx) : candidate;
+    const trimmed = piece.trim();
+    if (trimmed) chunks.push(trimmed);
+    remaining = remaining.slice(piece.length).trim();
+  }
+  return chunks;
+}
+
+function getSelectedForecastStyle() {
+  const checked = document.querySelector('input[name="wx-forecast-style"]:checked');
+  return checked ? checked.value : "compact_wind";
+}
+
+function setSelectedForecastStyle(style) {
+  const val = ["no_wind", "compact_wind", "custom"].includes(style) ? style : "compact_wind";
+  const radio = document.querySelector(`input[name="wx-forecast-style"][value="${val}"]`);
+  if (radio) radio.checked = true;
+}
+
+function renderSampleWeatherPreview(style, customTpl, zipVal) {
+  const zip = String(zipVal || "76131").trim() || "76131";
+  const city =
+    (currentRuntime && currentRuntime.modules && currentRuntime.modules.weather_bot && currentRuntime.modules.weather_bot.location) ||
+    "Fort Worth, TX";
+  if (style === "no_wind") {
+    return `Wx ${zip}:\n` + WX_SAMPLE_DAYS.map((d) => d.line_no_wind).join("\n");
+  }
+  if (style === "custom" && String(customTpl || "").trim()) {
+    const fields = {
+      location: zip,
+      zip,
+      city,
+      days_no_wind: WX_SAMPLE_DAYS.map((d) => d.line_no_wind).join("\n"),
+      days_compact: WX_SAMPLE_DAYS.map((d) => d.line_compact_wind).join("\n"),
+      period: "Today",
+      temp: "45F",
+      short: WX_SAMPLE_DAYS[0].short,
+      wind: "15 to 25 mph NW",
+      emoji: WX_SAMPLE_DAYS[0].emoji,
+      high: WX_SAMPLE_DAYS[0].high,
+      low: WX_SAMPLE_DAYS[0].low,
+    };
+    WX_SAMPLE_DAYS.forEach((d, idx) => {
+      const n = idx + 1;
+      for (const k of ["name", "emoji", "high", "low", "hl", "temps", "precip", "wind", "short"]) {
+        fields[`d${n}_${k}`] = d[k] || "";
+      }
+    });
+    const decoded = String(customTpl).replace(/\\n/g, "\n");
+    const substituted = decoded.replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) =>
+      Object.prototype.hasOwnProperty.call(fields, k) ? String(fields[k]) : m
+    );
+    const lines = substituted.split(/\r?\n/).map((line) => line.replace(/[ \t]{2,}/g, " ").trim());
+    while (lines.length && !lines[0]) lines.shift();
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    return lines.join("\n");
+  }
+  return `Wx ${zip}:\n` + WX_SAMPLE_DAYS.map((d) => d.line_compact_wind).join("\n");
+}
+
+function updateWeatherForecastPreview() {
+  const style = getSelectedForecastStyle();
+  const customWrap = document.getElementById("wx-custom-tpl-wrap");
+  if (customWrap) {
+    customWrap.classList.toggle("hidden", style !== "custom");
+  }
+  const tplEl = document.getElementById("cfg-wx-forecast-tpl");
+  const zipEl = document.getElementById("cfg-wx-zip");
+  const counterEl = document.getElementById("wx-preview-bytes");
+  const chunksEl = document.getElementById("wx-preview-chunks");
+  if (!chunksEl || !counterEl) return;
+
+  const rendered = renderSampleWeatherPreview(
+    style,
+    tplEl ? tplEl.value : "",
+    zipEl ? zipEl.value : "76131"
+  );
+  const totalBytes = utf8ByteLength(rendered);
+  const chunks = splitLoraByteChunks(rendered, MAX_CHUNK_BYTES);
+  const count = Math.max(1, chunks.length);
+
+  if (count <= 1) {
+    counterEl.textContent = `${totalBytes} / ${MAX_CHUNK_BYTES} B — 1 broadcast`;
+    counterEl.classList.add("ok");
+    counterEl.classList.remove("over");
+  } else {
+    counterEl.textContent = `⚠️ ${totalBytes} B — ${count} broadcasts (splits > ${MAX_CHUNK_BYTES} B)`;
+    counterEl.classList.remove("ok");
+    counterEl.classList.add("over");
+  }
+
+  clearElement(chunksEl);
+  if (chunks.length === 0) {
+    const pre = document.createElement("pre");
+    pre.className = "code-box";
+    pre.textContent = "(empty preview)";
+    chunksEl.appendChild(pre);
+    return;
+  }
+  chunks.forEach((chunk, idx) => {
+    const wrap = document.createElement("div");
+    if (chunks.length > 1) {
+      const lbl = document.createElement("div");
+      lbl.className = "wx-chunk-label";
+      lbl.textContent = `Broadcast ${idx + 1} of ${chunks.length} (${utf8ByteLength(chunk)} / ${MAX_CHUNK_BYTES} B)`;
+      wrap.appendChild(lbl);
+    }
+    const pre = document.createElement("pre");
+    pre.className = "code-box";
+    pre.textContent = chunk;
+    wrap.appendChild(pre);
+    chunksEl.appendChild(wrap);
+  });
+}
+
+function insertTextAtCursor(textarea, snippet) {
+  if (!textarea || !snippet) return;
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  const before = textarea.value.slice(0, start);
+  const after = textarea.value.slice(end);
+  textarea.value = before + snippet + after;
+  const pos = start + snippet.length;
+  textarea.selectionStart = pos;
+  textarea.selectionEnd = pos;
+  textarea.focus();
+  updateWeatherForecastPreview();
 }
 
 function updateByteCounter(inputId, counterId) {
@@ -1444,6 +1658,44 @@ function setupEventListeners() {
     });
   });
 
+  // Weather forecast format selector, custom template editor & live preview
+  document.querySelectorAll('input[name="wx-forecast-style"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      const tplEl = document.getElementById("cfg-wx-forecast-tpl");
+      if (radio.checked && radio.value === "custom" && tplEl && !tplEl.value.trim()) {
+        tplEl.value = WX_OPTION2_TEMPLATE;
+      }
+      updateWeatherForecastPreview();
+    });
+  });
+  const wxTplInput = document.getElementById("cfg-wx-forecast-tpl");
+  if (wxTplInput) {
+    wxTplInput.addEventListener("input", updateWeatherForecastPreview);
+  }
+  const wxZipInput = document.getElementById("cfg-wx-zip");
+  if (wxZipInput) {
+    wxZipInput.addEventListener("input", updateWeatherForecastPreview);
+  }
+  const btnLoadOpt1 = document.getElementById("btn-wx-load-opt1");
+  if (btnLoadOpt1 && wxTplInput) {
+    btnLoadOpt1.addEventListener("click", () => {
+      wxTplInput.value = WX_OPTION1_TEMPLATE;
+      updateWeatherForecastPreview();
+    });
+  }
+  const btnLoadOpt2 = document.getElementById("btn-wx-load-opt2");
+  if (btnLoadOpt2 && wxTplInput) {
+    btnLoadOpt2.addEventListener("click", () => {
+      wxTplInput.value = WX_OPTION2_TEMPLATE;
+      updateWeatherForecastPreview();
+    });
+  }
+  document.querySelectorAll("#wx-tag-chips .tag-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      insertTextAtCursor(wxTplInput, chip.getAttribute("data-tag") || "");
+    });
+  });
+
   // Form 3: Weather
   document.getElementById("form-weather").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1471,6 +1723,11 @@ function setupEventListeners() {
           alertsChannel: aChan,
           channel: wChan,
           weatherAlarm: document.getElementById("cfg-wx-alarm").value.trim() || "0 7 * * *",
+          dailyForecastEnabled: document.getElementById("cfg-wx-daily-enabled")
+            ? document.getElementById("cfg-wx-daily-enabled").checked
+            : true,
+          forecastStyle: getSelectedForecastStyle(),
+          forecastTemplate: (document.getElementById("cfg-wx-forecast-tpl")?.value || "").trim(),
           alertPollSeconds: Number(document.getElementById("cfg-wx-poll").value || 300),
           nws_alerts: document.getElementById("cfg-wx-nws-alerts").checked,
           ignore_severities: ignSev,

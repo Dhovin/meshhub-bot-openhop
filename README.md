@@ -2,7 +2,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![openHop Plugin](https://img.shields.io/badge/openHop-plugin--schema--v2-green.svg)](https://github.com/openhop-dev/openhop_repeater)
-[![Version: 2.0.9](https://img.shields.io/badge/version-2.0.9-blue.svg)](https://github.com/Dhovin/meshhub-bot-openhop/releases/tag/v2.0.9)
+[![Version: 2.0.10](https://img.shields.io/badge/version-2.0.10-blue.svg)](https://github.com/Dhovin/meshhub-bot-openhop/releases/tag/v2.0.10)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **MeshHub Bot** (`openhop.meshhub-bot`) is an official MeshCore companion bot and community automation plugin for **[openHop Repeater](https://github.com/openhop-dev/openhop_repeater)** (the MeshCore LoRa radio infrastructure daemon).
@@ -41,7 +41,13 @@ MeshHub Bot follows a dual-runtime architecture aligned with openHop Repeater's 
 - **Over-the-Air 5-Digit ZIP Queries**:
   - Responds to **any bare 5-digit US ZIP code** sent directly in `#weather` (e.g. sending just `76131` returns the 3-day forecast with high/low temperatures and weather condition emojis).
   - Also accepts `wx <ZIP>` or `weather <ZIP>`.
-- **Scheduled Daily Broadcast**: Broadcasts a compact 3-day forecast to `#weather` using a 5-field cron alarm (default: `0 7 * * *` = 7:00 AM local time).
+- **Scheduled Daily Broadcast & Customizable Format**:
+  - Broadcasts a 3-day forecast to `#weather` using a 5-field cron alarm (default: `0 7 * * *` = 7:00 AM local time), toggleable via `dailyForecastEnabled`.
+  - **Forecast Format Presets (`forecastStyle`)** selectable in the **Weather & Alerts** Web UI tab with a live UTF-8 byte & broadcast chunk preview:
+    - `no_wind` (**Option 1 — Classic, No Wind**): `Today: 🌤️ H:45 L:25` (always fits in 1 broadcast).
+    - `compact_wind` (**Option 2 — Compact with Wind**, default): `Today: 🌤️ 45/25 🌪️NW 15-25mph` (saves 12 UTF-8 bytes over `H:45 L:25` so heavy-emoji wind forecasts stay under the **130 UTF-8 byte** single-packet chunk limit).
+    - `custom` (**Option 3 — Custom Template**): Editable multi-line `forecastTemplate` with clickable tag chips (`{location}`, `{zip}`, `{city}`, `{days_no_wind}`, `{days_compact}`, `{d1_*}`–`{d3_*}` for `name`, `emoji`, `high`, `low`, `hl`, `temps`, `precip`, `wind`, `short`, plus legacy period-0 tags `{period}`, `{temp}`, `{short}`, `{wind}`).
+  - *Note on message splitting*: MeshCore counts UTF-8 **bytes**, not characters—each weather emoji takes 4–7 bytes (`🌤️`, `🌪️` = 7 B). Forecasts exceeding 130 UTF-8 bytes automatically split on newlines into 2 broadcasts.
 - **Automated Severe Weather Alerts**:
   - Continuously polls the US National Weather Service (NWS) API for active Watches, Warnings, and Advisories matching the configured coordinates.
   - Automatically broadcasts urgent alerts to `#weather` and sends all-clear notifications once expired.
@@ -93,7 +99,7 @@ MeshHub Bot follows a dual-runtime architecture aligned with openHop Repeater's 
 On your openHop Repeater host:
 
 ```bash
-openhop-plugin-manager install https://github.com/Dhovin/meshhub-bot-openhop/releases/download/v2.0.9/openhop_meshhub_bot-2.0.9-py3-none-any.whl
+openhop-plugin-manager install https://github.com/Dhovin/meshhub-bot-openhop/releases/download/v2.0.10/openhop_meshhub_bot-2.0.10-py3-none-any.whl
 ```
 
 Or install directly from the git repository:
@@ -159,9 +165,12 @@ companions:
       "weatherChannel": "#weather",
       "alertsChannel": "#weather",
       "weatherAlarm": "0 7 * * *",
+      "dailyForecastEnabled": true,
+      "forecastStyle": "compact_wind",
+      "forecastTemplate": "",
       "nws_alerts": true,
       "alertPollSeconds": 300,
-      "userAgent": "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)"
+      "userAgent": "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)"
     },
     "net_bot": {
       "enabled": true,
@@ -195,7 +204,7 @@ meshhub-bot-openhop/
 │   ├── app.js                    # Telemetry polling, hot-reloading & API client
 │   └── styles.css                # Dark theme UI stylesheet
 ├── openhop_meshhub_bot/          # Python daemon package
-│   ├── __init__.py               # Version definition (__version__ = "2.0.9")
+│   ├── __init__.py               # Version definition (__version__ = "2.0.10")
 │   ├── main.py                   # CLI entrypoint (meshhub-bot)
 │   ├── hub.py                    # Central BotHub, hot-reloading & command mailbox
 │   ├── config.py                 # Schema migration, validation & pure config I/O
@@ -238,7 +247,7 @@ python -m unittest discover -s tests -v
 ```bash
 python -m build --wheel
 ```
-The compiled wheel will be generated in `dist/openhop_meshhub_bot-2.0.9-py3-none-any.whl`.
+The compiled wheel will be generated in `dist/openhop_meshhub_bot-2.0.10-py3-none-any.whl`.
 
 ---
 

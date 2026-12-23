@@ -341,6 +341,11 @@ body {
   font-family: ui-monospace, SFMono-Regular, monospace;
 }
 
+.byte-counter.ok {
+  color: #34d399;
+  font-weight: 600;
+}
+
 .byte-counter.over {
   color: var(--danger);
   font-weight: 700;
@@ -362,7 +367,8 @@ input[type="text"],
 input[type="password"],
 input[type="number"],
 input[type="time"],
-select {
+select,
+textarea {
   width: 100%;
   padding: 8px 11px;
   border-radius: 7px;
@@ -372,10 +378,142 @@ select {
   font-size: 13px;
 }
 
+textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  field-sizing: content;
+  height: auto;
+  min-block-size: 4lh;
+  max-block-size: 12lh;
+}
+
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
   border-color: var(--border-focus);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* Weather forecast format selector & preview */
+.wx-format-fieldset {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.wx-format-fieldset legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.wx-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wx-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-input);
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.wx-radio-option:hover {
+  border-color: #334155;
+}
+
+.wx-radio-option input[type="radio"] {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  width: auto;
+  flex-shrink: 0;
+}
+
+.wx-radio-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wx-radio-copy strong {
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.wx-radio-copy .hint {
+  margin-top: 0;
+}
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tag-chip {
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.tag-chip:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.wx-preview-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.18);
+}
+
+.preview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.wx-preview-chunks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wx-preview-chunks .code-box {
+  margin-bottom: 0;
+}
+
+.wx-chunk-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .input-row {
@@ -577,7 +715,9 @@ select:focus {
 }
 
 .mt-6 { margin-top: 6px; }
+.mt-12 { margin-top: 12px; }
 .mt-16 { margin-top: 16px; }
+.mb-8 { margin-bottom: 8px; }
 .mb-12 { margin-bottom: 12px; }
 
 @media (max-width: 640px) {

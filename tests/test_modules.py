@@ -1008,6 +1008,182 @@ class TestModules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sent[0][1], "#weather")
             self.assertIn("Wx Help:", sent[0][2])
 
+    async def test_weather_forecast_styles_custom_template_and_daily_toggle(self):
+        from openhop_meshhub_bot.mesh.text import split_to_byte_chunks
+        from openhop_meshhub_bot.modules.weather import (
+            format_compressed_forecast,
+            render_custom_forecast_template,
+        )
+
+        # Realistic 76131 dry forecast (with two 🌪️ emojis that previously split at 132 B)
+        periods_76131 = [
+            {
+                "name": "Today",
+                "startTime": "2026-12-23T06:00:00-06:00",
+                "isDaytime": True,
+                "temperature": 44,
+                "temperatureUnit": "F",
+                "shortForecast": "Partly Sunny",
+                "windDirection": "NW",
+                "windSpeed": "20 to 25 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+            {
+                "name": "Tonight",
+                "startTime": "2026-12-23T18:00:00-06:00",
+                "isDaytime": False,
+                "temperature": 27,
+                "temperatureUnit": "F",
+                "shortForecast": "Clear",
+                "windDirection": "NW",
+                "windSpeed": "10 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+            {
+                "name": "Thursday",
+                "startTime": "2026-12-24T06:00:00-06:00",
+                "isDaytime": True,
+                "temperature": 50,
+                "temperatureUnit": "F",
+                "shortForecast": "Mostly Sunny",
+                "windDirection": "W",
+                "windSpeed": "5 to 15 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+            {
+                "name": "Thursday Night",
+                "startTime": "2026-12-24T18:00:00-06:00",
+                "isDaytime": False,
+                "temperature": 31,
+                "temperatureUnit": "F",
+                "shortForecast": "Clear",
+                "windDirection": "W",
+                "windSpeed": "5 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+            {
+                "name": "Friday",
+                "startTime": "2026-12-25T06:00:00-06:00",
+                "isDaytime": True,
+                "temperature": 63,
+                "temperatureUnit": "F",
+                "shortForecast": "Sunny",
+                "windDirection": "SSW",
+                "windSpeed": "10 to 25 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+            {
+                "name": "Friday Night",
+                "startTime": "2026-12-25T18:00:00-06:00",
+                "isDaytime": False,
+                "temperature": 43,
+                "temperatureUnit": "F",
+                "shortForecast": "Clear",
+                "windDirection": "SSW",
+                "windSpeed": "10 mph",
+                "probabilityOfPrecipitation": {"value": 0},
+            },
+        ]
+
+        # Option 1: Classic (No Wind)
+        opt1 = format_compressed_forecast("76131", periods_76131, style="no_wind")
+        self.assertEqual(
+            opt1,
+            "Wx 76131:\nToday: 🌤️ H:44 L:27\nThu: 🌤️ H:50 L:31\nFri: ☀️ H:63 L:43",
+        )
+        self.assertEqual(len(split_to_byte_chunks(opt1, 130)), 1)
+
+        # Option 2: Compact with Wind — fits in 1 single 130-byte broadcast even with two 🌪️ emojis!
+        opt2 = format_compressed_forecast("76131", periods_76131, style="compact_wind")
+        self.assertEqual(
+            opt2,
+            "Wx 76131:\nToday: 🌤️ 44/27 🌪️NW 20-25mph\nThu: 🌤️ 50/31 💨W 5-15mph\nFri: ☀️ 63/43 🌪️SSW 10-25mph",
+        )
+        self.assertLessEqual(len(opt2.encode("utf-8")), 130)
+        self.assertEqual(len(split_to_byte_chunks(opt2, 130)), 1)
+
+        # Single-period edge cases (daytime-only / nighttime-only) avoid dangling '/'
+        day_only = [periods_76131[0]]
+        night_only = [periods_76131[1]]
+        self.assertEqual(
+            format_compressed_forecast("76131", day_only, style="compact_wind"),
+            "Wx 76131:\nToday: 🌤️ H:44 🌪️NW 20-25mph",
+        )
+        self.assertEqual(
+            format_compressed_forecast("76131", night_only, style="compact_wind"),
+            "Wx 76131:\nToday: ☀️ L:27 💨NW 10mph",
+        )
+
+        # Option 3: Custom template tags & whitespace collapsing
+        custom = render_custom_forecast_template(
+            "{city} ({zip}):\n{d1_name}: {d1_emoji} {d1_temps} {d1_precip} {d1_wind}\n{d2_name}: {d2_hl}",
+            "76131",
+            periods_76131,
+            zipcode="76131",
+            city="Fort Worth, TX",
+        )
+        self.assertEqual(
+            custom,
+            "Fort Worth, TX (76131):\nToday: 🌤️ 44/27 🌪️NW 20-25mph\nThu: H:50 L:31",
+        )
+
+        # Summary block tags + legacy period-0 tags + blank fallback
+        summary = render_custom_forecast_template(
+            "Forecast {location} ({period} {temp} {short}):\n{days_no_wind}",
+            "76131",
+            periods_76131,
+        )
+        self.assertIn("Forecast 76131 (Today 44F Partly Sunny):", summary)
+        self.assertIn("Today: 🌤️ H:44 L:27", summary)
+        self.assertEqual(
+            render_custom_forecast_template("   ", "76131", periods_76131),
+            opt2,
+        )
+
+        # WeatherBotModule dispatch + dailyForecastEnabled toggle
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub = BotHub(data_dir=tmpdir)
+            sent = []
+
+            async def capture_send(target_type, target, text):
+                sent.append((target_type, target, text))
+                return {"ok": True}
+
+            hub.tx_queue._send_fn = capture_send
+            wx = hub.modules["weather_bot"]
+            wx.cached_forecast_url = "https://api.weather.gov/gridpoints/FWD/1,1/forecast"
+
+            with patch(
+                "openhop_meshhub_bot.modules.weather.fetch_nws_json",
+                new=AsyncMock(return_value={"properties": {"periods": periods_76131}}),
+            ):
+                wx.apply_config({**wx.config, "forecastStyle": "no_wind", "dailyForecastEnabled": False})
+                wx._schedule_daily_alarm()
+                self.assertIsNone(wx._unschedule_alarm)
+                self.assertEqual(await wx.fetch_forecast_text(), opt1)
+
+                # Manual broadcast_now() still transmits even when dailyForecastEnabled is False
+                await wx.broadcast_now()
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(sent[0][2], opt1)
+
+                wx.apply_config(
+                    {
+                        **wx.config,
+                        "forecastStyle": "custom",
+                        "forecastTemplate": "Hi {city}: {d1_temps} {d1_wind}",
+                    }
+                )
+                self.assertEqual(
+                    await wx.fetch_forecast_text(),
+                    "Hi Fort Worth, TX: 44/27 🌪️NW 20-25mph",
+                )
+
+                rt = wx.get_runtime_state()
+                self.assertFalse(rt["dailyForecastEnabled"])
+                self.assertEqual(rt["forecastStyle"], "custom")
+                self.assertEqual(rt["forecastTemplate"], "Hi {city}: {d1_temps} {d1_wind}")
+
 
 if __name__ == "__main__":
     unittest.main()

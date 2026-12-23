@@ -58,11 +58,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "weatherAlarm": "0 7 * * *",
             "nws_alerts": True,
             "alertPollSeconds": 300,
-            "userAgent": "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)",
+            "userAgent": "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)",
             "ignore_severities": ["Minor", "Unknown"],
             "ignore_events": [],
             "alertTemplate": "⚠️ {event} ({severity}) for {region} until {end}: {headline}",
             "clearTemplate": "🟢 CLEAR: {event} has ended for {region}.",
+            "dailyForecastEnabled": True,
+            "forecastStyle": "compact_wind",
             "forecastTemplate": "",
         },
         "net_bot": {
@@ -214,6 +216,11 @@ def migrate_config(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         elif was_v1 and "zipCode" not in wx_in and ("latitude" in wx_in or "longitude" in wx_in):
             wx_in["zipCode"] = ""
 
+        # Preserve existing non-empty custom forecastTemplate across upgrade
+        if "forecastStyle" not in wx_in and str(wx_in.get("forecastTemplate") or "").strip():
+            wx_in["forecastStyle"] = "custom"
+            migrated_any = True
+
     # --- Consolidate meshwars_bot -> net_bot on '#net' ---
     mw_in = modules_in.pop("meshwars_bot", None)
     net_in = modules_in.get("net_bot")
@@ -330,9 +337,15 @@ def migrate_config(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
     comp["telemetryLoc"] = bool(comp.get("telemetryLoc", False))
 
-    # Normalize weather alarm
+    # Normalize weather alarm & forecast format
     wx_merged = merged["modules"]["weather_bot"]
     wx_merged["weatherAlarm"] = _normalize_alarm_to_cron(wx_merged.get("weatherAlarm"))
+    wx_merged["dailyForecastEnabled"] = bool(wx_merged.get("dailyForecastEnabled", True))
+    raw_style = str(wx_merged.get("forecastStyle") or "compact_wind").strip().lower()
+    wx_merged["forecastStyle"] = (
+        raw_style if raw_style in ("no_wind", "compact_wind", "custom") else "compact_wind"
+    )
+    wx_merged["forecastTemplate"] = str(wx_merged.get("forecastTemplate") or "")
 
     return merged, migrated_any
 

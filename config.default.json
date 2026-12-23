@@ -44,7 +44,7 @@
       "weatherAlarm": "0 7 * * *",
       "nws_alerts": true,
       "alertPollSeconds": 300,
-      "userAgent": "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)",
+      "userAgent": "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)",
       "ignore_severities": [
         "Minor",
         "Unknown"
@@ -52,6 +52,8 @@
       "ignore_events": [],
       "alertTemplate": "\u26a0\ufe0f {event} ({severity}) for {region} until {end}: {headline}",
       "clearTemplate": "\ud83d\udfe2 CLEAR: {event} has ended for {region}.",
+      "dailyForecastEnabled": true,
+      "forecastStyle": "compact_wind",
       "forecastTemplate": ""
     },
     "net_bot": {

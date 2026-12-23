@@ -208,6 +208,35 @@ class TestConfigMigration(unittest.TestCase):
         )
         self.assertEqual(migrated["core"]["helpChannels"], ["weather", "#net"])
 
+    def test_weather_forecast_style_defaults_and_migration(self):
+        wx_def = DEFAULT_CONFIG["modules"]["weather_bot"]
+        self.assertTrue(wx_def["dailyForecastEnabled"])
+        self.assertEqual(wx_def["forecastStyle"], "compact_wind")
+        self.assertEqual(wx_def["forecastTemplate"], "")
+
+        # Existing config with non-empty forecastTemplate and no forecastStyle migrates to "custom"
+        migrated_custom, changed = migrate_config(
+            {
+                "schema_version": 2,
+                "modules": {
+                    "weather_bot": {
+                        "forecastTemplate": "Wx {location}: {d1_name} {d1_temps}"
+                    }
+                },
+            }
+        )
+        self.assertTrue(changed)
+        self.assertEqual(migrated_custom["modules"]["weather_bot"]["forecastStyle"], "custom")
+
+        # Invalid forecastStyle normalizes safely to "compact_wind"
+        migrated_bad, _ = migrate_config(
+            {
+                "schema_version": 2,
+                "modules": {"weather_bot": {"forecastStyle": "bogus_style"}},
+            }
+        )
+        self.assertEqual(migrated_bad["modules"]["weather_bot"]["forecastStyle"], "compact_wind")
+
 
 if __name__ == "__main__":
     unittest.main()

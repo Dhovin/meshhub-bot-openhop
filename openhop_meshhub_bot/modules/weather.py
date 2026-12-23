@@ -20,6 +20,7 @@ from .base import BaseModule
 logger = logging.getLogger("openhop.meshhub-bot.weather")
 
 MAX_ALERTS_PER_POLL = 3
+VALID_FORECAST_STYLES = ("no_wind", "compact_wind", "custom")
 
 
 def get_emoji_for_forecast(forecast_text: str) -> str:
@@ -208,8 +209,10 @@ def format_current_conditions(
     return f"Now {loc_label}: {' '.join(parts)}"
 
 
-def format_compressed_forecast(label_or_zip: str, periods: list[dict[str, Any]]) -> str:
-    """Format a compact 3-day LoRa weather forecast string."""
+def extract_forecast_days(
+    periods: list[dict[str, Any]], max_days: int = 3
+) -> list[dict[str, Any]]:
+    """Group NWS forecast periods into structured per-day dicts."""
     groups: dict[str, dict[str, Any]] = {}
     for p in periods:
         start_time = str(p.get("startTime", ""))
@@ -223,11 +226,10 @@ def format_compressed_forecast(label_or_zip: str, periods: list[dict[str, Any]])
         else:
             groups[date_str]["nighttime"] = p
 
-    sorted_groups = [groups[k] for k in sorted(groups.keys())][:3]
-    header = f"Wx {label_or_zip}:\n" if label_or_zip else "Wx:\n"
+    sorted_groups = [groups[k] for k in sorted(groups.keys())][:max_days]
     weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    days: list[dict[str, Any]] = []
 
-    lines: list[str] = []
     for idx, group in enumerate(sorted_groups):
         if idx == 0:
             day_label = "Today"
@@ -239,14 +241,30 @@ def format_compressed_forecast(label_or_zip: str, periods: list[dict[str, Any]])
                 day_label = group["dateStr"]
 
         rep = group["daytime"] or group["nighttime"]
-        forecast_text = rep.get("shortForecast", "") if rep else ""
+        forecast_text = str(rep.get("shortForecast", "") if rep else "")
         emoji = get_emoji_for_forecast(forecast_text)
 
-        parts: list[str] = []
-        if group["daytime"]:
-            parts.append(f"H:{group['daytime'].get('temperature', 0)}")
-        if group["nighttime"]:
-            parts.append(f"L:{group['nighttime'].get('temperature', 0)}")
+        day_temp = group["daytime"].get("temperature") if group["daytime"] else None
+        night_temp = group["nighttime"].get("temperature") if group["nighttime"] else None
+        high = str(day_temp) if day_temp is not None else ""
+        low = str(night_temp) if night_temp is not None else ""
+
+        hl_parts: list[str] = []
+        if high:
+            hl_parts.append(f"H:{high}")
+        if low:
+            hl_parts.append(f"L:{low}")
+        hl = " ".join(hl_parts)
+
+        if high and low:
+            temps = f"{high}/{low}"
+        elif high:
+            temps = f"H:{high}"
+        elif low:
+            temps = f"L:{low}"
+        else:
+            temps = ""
+
         pops = [
             p
             for p in (
@@ -255,20 +273,94 @@ def format_compressed_forecast(label_or_zip: str, periods: list[dict[str, Any]])
             )
             if p is not None
         ]
-        if pops:
-            max_pop = max(pops)
-            if max_pop >= 20:
-                parts.append(f"💧{max_pop}%")
+        max_pop = max(pops) if pops else None
+        precip = f"💧{max_pop}%" if (max_pop is not None and max_pop >= 20) else ""
+        precip_pct = f"{max_pop}%" if max_pop is not None else ""
+
         wind_str = (
             format_wind_info(rep.get("windSpeed", ""), rep.get("windDirection", ""))
             if rep
             else ""
         )
-        if wind_str:
-            parts.append(wind_str)
-        lines.append(f"{day_label}: {emoji} {' '.join(parts)}")
 
-    return header + "\n".join(lines)
+        no_wind_parts = [p for p in (emoji, hl, precip) if p]
+        compact_parts = [p for p in (emoji, temps, precip, wind_str) if p]
+        days.append(
+            {
+                "name": day_label,
+                "emoji": emoji,
+                "high": high,
+                "low": low,
+                "hl": hl,
+                "temps": temps,
+                "precip": precip,
+                "precip_pct": precip_pct,
+                "wind": wind_str,
+                "short": forecast_text,
+                "line_no_wind": f"{day_label}: {' '.join(no_wind_parts)}",
+                "line_compact_wind": f"{day_label}: {' '.join(compact_parts)}",
+            }
+        )
+
+    return days
+
+
+def format_compressed_forecast(
+    label_or_zip: str,
+    periods: list[dict[str, Any]],
+    *,
+    style: str = "compact_wind",
+) -> str:
+    """Format a compact 3-day LoRa weather forecast string ('no_wind' or 'compact_wind')."""
+    days = extract_forecast_days(periods, max_days=3)
+    header = f"Wx {label_or_zip}:\n" if label_or_zip else "Wx:\n"
+    line_key = "line_no_wind" if style == "no_wind" else "line_compact_wind"
+    return header + "\n".join(d[line_key] for d in days)
+
+
+def render_custom_forecast_template(
+    template: str,
+    label_or_zip: str,
+    periods: list[dict[str, Any]],
+    *,
+    zipcode: str = "",
+    city: str = "",
+) -> str:
+    """Render a customizable multi-line weather forecast template with per-day and summary tags."""
+    if not template or not template.strip():
+        return format_compressed_forecast(label_or_zip, periods, style="compact_wind")
+
+    days = extract_forecast_days(periods, max_days=3)
+    p0 = periods[0] if periods else {}
+
+    fields: dict[str, Any] = {
+        "location": label_or_zip,
+        "zip": zipcode or "",
+        "city": city or label_or_zip,
+        "days_no_wind": "\n".join(d["line_no_wind"] for d in days),
+        "days_compact": "\n".join(d["line_compact_wind"] for d in days),
+        # Legacy period-0 compatibility tags
+        "period": p0.get("name", "Today"),
+        "temp": f"{p0.get('temperature', '')}{p0.get('temperatureUnit', 'F')}",
+        "short": p0.get("shortForecast", ""),
+        "wind": f"{p0.get('windSpeed', '')} {p0.get('windDirection', '')}".strip(),
+        "emoji": days[0]["emoji"] if days else "",
+        "high": days[0]["high"] if days else "",
+        "low": days[0]["low"] if days else "",
+    }
+
+    for idx in (1, 2, 3):
+        d = days[idx - 1] if len(days) >= idx else {}
+        for key in ("name", "emoji", "high", "low", "hl", "temps", "precip", "wind", "short"):
+            fields[f"d{idx}_{key}"] = d.get(key, "")
+
+    rendered = format_template(template, fields)
+    cleaned_lines = [re.sub(r"[ \t]{2,}", " ", line).strip() for line in rendered.splitlines()]
+    while cleaned_lines and not cleaned_lines[0]:
+        cleaned_lines.pop(0)
+    while cleaned_lines and not cleaned_lines[-1]:
+        cleaned_lines.pop()
+    return "\n".join(cleaned_lines)
 
 
 def format_iso_short(date_str: str | None) -> str:
@@ -340,7 +432,7 @@ class WeatherBotModule(BaseModule):
         self.nws_alerts_enabled: bool = True
         self.alert_poll_seconds: int = 300
         self.user_agent: str = (
-            "openHopMeshHubBot/2.0.9 (https://github.com/Dhovin/meshhub-bot-openhop)"
+            "openHopMeshHubBot/2.0.10 (https://github.com/Dhovin/meshhub-bot-openhop)"
         )
         self.ignore_severities: list[str] = ["Minor", "Unknown"]
         self.ignore_events: list[str] = []
@@ -348,6 +440,8 @@ class WeatherBotModule(BaseModule):
             "⚠️ {event} ({severity}) for {region} until {end}: {headline}"
         )
         self.clear_template: str = "🟢 CLEAR: {event} has ended for {region}."
+        self.daily_forecast_enabled: bool = True
+        self.forecast_style: str = "compact_wind"
         self.forecast_template: str = ""
 
         self.location_name: str = "Fort Worth, TX"
@@ -411,6 +505,7 @@ class WeatherBotModule(BaseModule):
         prev_lat = getattr(self, "latitude", None)
         prev_lon = getattr(self, "longitude", None)
         prev_alarm = getattr(self, "weather_alarm", None)
+        prev_daily = getattr(self, "daily_forecast_enabled", True)
         prev_enabled = getattr(self, "enabled", False)
 
         super().apply_config(config)
@@ -469,6 +564,11 @@ class WeatherBotModule(BaseModule):
         self.clear_template = str(
             self.config.get("clearTemplate") or "🟢 CLEAR: {event} has ended for {region}."
         )
+        self.daily_forecast_enabled = bool(self.config.get("dailyForecastEnabled", True))
+        raw_style = str(self.config.get("forecastStyle") or "compact_wind").strip().lower()
+        self.forecast_style = (
+            raw_style if raw_style in VALID_FORECAST_STYLES else "compact_wind"
+        )
         self.forecast_template = str(self.config.get("forecastTemplate") or "")
 
         if (
@@ -483,14 +583,18 @@ class WeatherBotModule(BaseModule):
             if not self.enabled and prev_enabled:
                 asyncio.create_task(self.stop())
             elif self.enabled:
-                if prev_alarm != self.weather_alarm or not prev_enabled:
+                if (
+                    prev_alarm != self.weather_alarm
+                    or prev_daily != self.daily_forecast_enabled
+                    or not prev_enabled
+                ):
                     self._schedule_daily_alarm()
                 if prev_zip != self.zip_code or prev_lat != self.latitude or prev_lon != self.longitude:
                     asyncio.create_task(self._resolve_default_location())
                 self._ensure_alert_loop()
 
     def required_channels(self) -> list[str]:
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return []
         chs: list[str] = []
         if self.weather_channel:
@@ -501,7 +605,7 @@ class WeatherBotModule(BaseModule):
 
     async def start(self) -> None:
         self._running = True
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return
         await self._resolve_default_location()
         self._schedule_daily_alarm()
@@ -531,7 +635,7 @@ class WeatherBotModule(BaseModule):
         if self._unschedule_alarm:
             self._unschedule_alarm()
             self._unschedule_alarm = None
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return
         tz = self.nws_timezone or self.hub.timezone
         try:
@@ -672,20 +776,21 @@ class WeatherBotModule(BaseModule):
             return "Weather Forecast Unavailable: No forecast periods."
 
         label = target_zip or self.location_name or f"{target_lat:.2f},{target_lon:.2f}"
-        if self.forecast_template:
-            p0 = periods[0]
-            return format_template(
+        cached_zip = self._zip_cache.get(target_zip or "", {}) if target_zip else {}
+        city = str(
+            cached_zip.get("displayName")
+            or (self.location_name if (zipcode is None or zipcode == self.zip_code) else "")
+            or label
+        )
+        if self.forecast_style == "custom" and self.forecast_template.strip():
+            return render_custom_forecast_template(
                 self.forecast_template,
-                {
-                    "location": label,
-                    "zip": target_zip or "",
-                    "period": p0.get("name", "Today"),
-                    "temp": f"{p0.get('temperature', '')}{p0.get('temperatureUnit', 'F')}",
-                    "short": p0.get("shortForecast", ""),
-                    "wind": f"{p0.get('windSpeed', '')} {p0.get('windDirection', '')}".strip(),
-                },
+                label,
+                periods,
+                zipcode=target_zip or "",
+                city=city,
             )
-        return format_compressed_forecast(label, periods)
+        return format_compressed_forecast(label, periods, style=self.forecast_style)
 
     async def fetch_live_conditions(
         self,
@@ -968,7 +1073,7 @@ class WeatherBotModule(BaseModule):
     # ------------------------------------------------------------------
 
     async def on_message(self, msg: dict[str, Any]) -> None:
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return
         sender = str(msg.get("sender", "unknown"))
         if self.hub.is_self(sender):
@@ -1184,6 +1289,9 @@ class WeatherBotModule(BaseModule):
             "weatherChannel": self.weather_channel,
             "alertsChannel": self.alerts_channel,
             "weatherAlarm": self.weather_alarm,
+            "dailyForecastEnabled": self.daily_forecast_enabled,
+            "forecastStyle": self.forecast_style,
+            "forecastTemplate": self.forecast_template,
             "nws_alerts": self.nws_alerts_enabled,
             "alertPollSeconds": self.alert_poll_seconds,
             "active_alerts": active_alerts,
@@ -1194,11 +1302,11 @@ class WeatherBotModule(BaseModule):
         }
 
     def get_help_segment(self) -> str:
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return ""
         return f"<ZIP>({self.weather_channel})"
 
     def get_channel_help(self) -> str:
-        if not self.enabled:
+        if not self.enabled or not self.daily_forecast_enabled:
             return ""
         return "Wx Help: <ZIP> or wx <ZIP> (3-day), !now [ZIP], !wind [ZIP], DM: subscribe <ZIP>/unsub."

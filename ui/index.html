@@ -16,7 +16,7 @@
         <div>
           <div class="brand-title-row">
             <h1>MeshHub Bot</h1>
-            <span class="version-pill" id="plugin-version">v2.0.9</span>
+            <span class="version-pill" id="plugin-version">v2.0.10</span>
           </div>
           <p class="subtitle">openHop Virtual Companion Automation &amp; Net Control</p>
         </div>
@@ -476,6 +476,14 @@
               </div>
             </div>
 
+            <div class="form-group">
+              <label class="inline-check">
+                <input type="checkbox" id="cfg-wx-daily-enabled" name="dailyForecastEnabled" />
+                <span>Enable Scheduled Daily Forecast Broadcast</span>
+              </label>
+              <span class="hint">When disabled, scheduled broadcasts pause while interactive ZIP / <code>!now</code> / <code>!wind</code> lookups and manual broadcasts still work.</span>
+            </div>
+
             <div class="form-row-2">
               <div class="form-group">
                 <label for="cfg-wx-alarm">Daily Forecast Cron (5-field)</label>
@@ -505,6 +513,65 @@
                 <input type="text" id="cfg-wx-ign-ev" placeholder="Beach Hazards, Wind Advisory" />
               </div>
             </div>
+
+            <fieldset class="wx-format-fieldset">
+              <legend>Forecast Announcement Format</legend>
+              <div class="wx-radio-list">
+                <label class="wx-radio-option" for="cfg-wx-style-no-wind">
+                  <input type="radio" id="cfg-wx-style-no-wind" name="wx-forecast-style" value="no_wind" />
+                  <span class="wx-radio-copy">
+                    <strong>Option 1 — Classic (No Wind)</strong>
+                    <span class="hint mono">Today: 🌤️ H:45 L:25 (always 1 broadcast)</span>
+                  </span>
+                </label>
+                <label class="wx-radio-option" for="cfg-wx-style-compact-wind">
+                  <input type="radio" id="cfg-wx-style-compact-wind" name="wx-forecast-style" value="compact_wind" />
+                  <span class="hint-wrap wx-radio-copy">
+                    <strong>Option 2 — Compact with Wind</strong>
+                    <span class="hint mono">Today: 🌤️ 45/25 🌪️NW 15-25mph (saves 12 B)</span>
+                  </span>
+                </label>
+                <label class="wx-radio-option" for="cfg-wx-style-custom">
+                  <input type="radio" id="cfg-wx-style-custom" name="wx-forecast-style" value="custom" />
+                  <span class="wx-radio-copy">
+                    <strong>Option 3 — Custom Template (with Tags)</strong>
+                    <span class="hint">Edit layout and insert dynamic location/day tags</span>
+                  </span>
+                </label>
+              </div>
+
+              <div id="wx-custom-tpl-wrap" class="form-group mt-12 hidden">
+                <label for="cfg-wx-forecast-tpl">Custom Forecast Template</label>
+                <div class="btn-row mb-8">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-wx-load-opt1">Load Option 1 Template</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-wx-load-opt2">Load Option 2 Template</button>
+                </div>
+                <textarea id="cfg-wx-forecast-tpl" name="forecastTemplate" rows="4" aria-describedby="wx-tpl-hint" placeholder="Wx {location}:&#10;{d1_name}: {d1_emoji} {d1_temps} {d1_precip} {d1_wind}&#10;{d2_name}: {d2_emoji} {d2_temps} {d2_precip} {d2_wind}&#10;{d3_name}: {d3_emoji} {d3_temps} {d3_precip} {d3_wind}"></textarea>
+                <div class="tag-chips" id="wx-tag-chips" role="group" aria-label="Insert template tag">
+                  <button type="button" class="tag-chip" data-tag="{location}">{location}</button>
+                  <button type="button" class="tag-chip" data-tag="{city}">{city}</button>
+                  <button type="button" class="tag-chip" data-tag="{days_no_wind}">{days_no_wind}</button>
+                  <button type="button" class="tag-chip" data-tag="{days_compact}">{days_compact}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_name}">{d1_name}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_emoji}">{d1_emoji}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_hl}">{d1_hl}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_temps}">{d1_temps}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_precip}">{d1_precip}</button>
+                  <button type="button" class="tag-chip" data-tag="{d1_wind}">{d1_wind}</button>
+                  <button type="button" class="tag-chip" data-tag="{d2_name}">{d2_name}</button>
+                  <button type="button" class="tag-chip" data-tag="{d3_name}">{d3_name}</button>
+                </div>
+                <span id="wx-tpl-hint" class="hint">Supports <code>{location}</code>, <code>{zip}</code>, <code>{city}</code>, <code>{days_no_wind}</code>, <code>{days_compact}</code>, and per-day tags <code>{d1_*}</code>–<code>{d3_*}</code> (<code>name</code>, <code>emoji</code>, <code>high</code>, <code>low</code>, <code>hl</code>, <code>temps</code>, <code>precip</code>, <code>wind</code>, <code>short</code>).</span>
+              </div>
+
+              <div class="wx-preview-box">
+                <div class="label-split mb-8">
+                  <span class="preview-title">Live Forecast Preview (Sample Data)</span>
+                  <span class="byte-counter" id="wx-preview-bytes" aria-live="polite">0 / 130 B — 1 broadcast</span>
+                </div>
+                <div id="wx-preview-chunks" class="wx-preview-chunks"></div>
+              </div>
+            </fieldset>
 
             <div class="form-group">
               <label for="cfg-wx-alert-tpl">Alert Broadcast Template</label>
